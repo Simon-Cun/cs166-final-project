@@ -1,7 +1,7 @@
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import transaction, IntegrityError
 from rest_framework import status
 # ^ later improvement change status codes to be more explicit
 from rest_framework.authtoken.models import Token
@@ -9,7 +9,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Account, Player
+from .models import Account, Player, Game, Puzzle, Result
+from .parsers import PARSERS
 
 User = get_user_model()
 
@@ -74,3 +75,61 @@ def me(request):
     if not hasattr(request.user, "account"):
         return Response({"error": "No player linked to this account."}, status=403)
     return Response(player_json(request.user.account.player))
+
+@api_view(["POST"])
+def results(request):
+    # 1. Who is logging this?
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    player = request.user.account.player
+
+    # 2. Which game?
+    game_name = request.data.get("game")
+    share_text = request.data.get("share_text") or ""
+
+    parser = PARSERS.get(game_name)
+    if parser is None:
+        return Response({"error": "Unsupported game."}, status=400)
+    try:
+        game = Game.objects.get(name=game_name)
+    except Game.DoesNotExist:
+        return Response({"error": "Unsupported game."}, status=400)
+
+    # 3. Parse the share text.
+    try:
+        parsed = parser(share_text)
+    except ValueError as e:
+        return Response({"error": str(e)}, status=400)
+
+    # 4. Find or create the puzzle
+    puzzle, _ = Puzzle.objects.get_or_create(
+        game=game,
+        puzzle_number=parsed["puzzle_number"],
+        defaults={"puzzle_date": parsed["puzzle_date"]},
+    )
+
+    # 5. Save the result (one per player per puzzle)
+    if Result.objects.filter(player=player, puzzle=puzzle).exists():
+        return Response({"error": "Already logged. One result per puzzle."}, status=409)
+    try:
+        with transaction.atomic():
+            result = Result.objects.create(
+                player=player,
+                puzzle=puzzle,
+                completed=parsed["completed"],
+                score=parsed["score"],
+                raw_share_text=share_text,
+            )
+    except IntegrityError:
+        return Response({"error": "Already logged. One result per puzzle."}, status=409)
+
+    # 6. Reply with what was saved
+    return Response({
+        "result_id": result.result_id,
+        "game": game.name,
+        "puzzle_number": puzzle.puzzle_number,
+        "puzzle_date": puzzle.puzzle_date,
+        "completed": result.completed,
+        "score": result.score,
+        "time_logged": result.time_logged,
+    }, status=201)
