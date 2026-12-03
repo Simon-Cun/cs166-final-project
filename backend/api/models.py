@@ -7,7 +7,7 @@
 # Feel free to rename the models, but don't rename db_table values or field names.
 from django.db import models
 from django.db.models.functions import Now
-
+from django.conf import settings
 class Player(models.Model):
     player_id = models.AutoField(primary_key=True)
     username = models.TextField(unique=True)
@@ -114,3 +114,7 @@ class FriendsWith(models.Model):
     class Meta:
         managed = False
         db_table = 'friends_with'
+
+class Account(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='account')
+    player = models.OneToOneField(Player, on_delete=models.PROTECT, related_name='account')
