@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from django.db import connection
 from django.utils import timezone
 
-from .models import Account, Player, Game, Puzzle, Result
+from .models import Account, Player, Game, Puzzle, Result, PlayerGroup, MemberOf
 from .parsers import PARSERS
 
 User = get_user_model()
@@ -230,6 +230,29 @@ def my_stats(request):
         "best_score": best,
     })
 
+def leaderboard_rows(game, day, group_id=None):
+    with connection.cursor() as cur:
+        cur.execute("""
+            SELECT RANK() OVER (
+                       ORDER BY r.completed DESC,
+                                CASE WHEN g.scoring_type THEN -r.score ELSE r.score END
+                   ) AS rank,
+                   p.username, r.score, r.completed
+            FROM result r
+            JOIN puzzle pz USING (puzzle_id)
+            JOIN game g    USING (game_id)
+            JOIN player p  USING (player_id)
+            WHERE g.game_id = %s AND pz.puzzle_date = %s
+              AND (%s::int IS NULL OR EXISTS (
+                    SELECT 1 FROM member_of m
+                    WHERE m.group_id = %s AND m.player_id = r.player_id))
+            ORDER BY rank, p.username
+        """, [game.game_id, day, group_id, group_id])
+        return [
+            {"rank": rank, "username": username, "score": score, "completed": completed}
+            for rank, username, score, completed in cur.fetchall()
+        ]
+    
 @api_view(["GET"])
 def leaderboard(request):
     game, error = get_game_or_error(request)
@@ -244,31 +267,12 @@ def leaderboard(request):
 
     puzzle = Puzzle.objects.filter(game=game, puzzle_date=day).first()
 
-    with connection.cursor() as cur:
-        cur.execute("""
-            SELECT RANK() OVER (
-                       ORDER BY r.completed DESC,
-                                CASE WHEN g.scoring_type THEN -r.score ELSE r.score END
-                   ) AS rank,
-                   p.username, r.score, r.completed
-            FROM result r
-            JOIN puzzle pz USING (puzzle_id)
-            JOIN game g    USING (game_id)
-            JOIN player p  USING (player_id)
-            WHERE g.game_id = %s AND pz.puzzle_date = %s
-            ORDER BY rank, p.username
-        """, [game.game_id, day])
-        rows = cur.fetchall()
-
     return Response({
         "game": game.name,
         "date": day,
         "puzzle_number": puzzle.puzzle_number if puzzle else None,
         "higher_is_better": game.scoring_type,
-        "entries": [
-            {"rank": rank, "username": username, "score": score, "completed": completed}
-            for rank, username, score, completed in rows
-        ],
+        "entries": leaderboard_rows(game, day),
     })
 
 @api_view(["GET"])
@@ -284,6 +288,8 @@ def my_results(request):
 
     game_name = request.query_params.get("game")
     if game_name:
+        if not Game.objects.filter(name=game_name).exists():
+            return Response({"error": "Unknown game."}, status=404)
         results = results.filter(puzzle__game__name=game_name)
 
     return Response([
