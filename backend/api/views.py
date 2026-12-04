@@ -33,7 +33,16 @@ def get_game_or_error(request):
         return Game.objects.get(name=name), None
     except Game.DoesNotExist:
         return None, Response({"error": "Unknown game."}, status=404)
-    
+
+def get_date_param(request, name, default):
+    value = request.query_params.get(name)
+    if not value:
+        return default, None
+    try:
+        return date.fromisoformat(value), None
+    except ValueError:
+        return None, Response({"error": f"{name} must be YYYY-MM-DD."}, status=400)
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def register(request):
@@ -261,3 +270,86 @@ def leaderboard(request):
             for rank, username, score, completed in rows
         ],
     })
+
+@api_view(["GET"])
+def my_results(request):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    player = request.user.account.player
+
+    results = (Result.objects
+               .filter(player=player)
+               .select_related("puzzle__game")
+               .order_by("-puzzle__puzzle_date", "puzzle__game__name"))
+
+    game_name = request.query_params.get("game")
+    if game_name:
+        results = results.filter(puzzle__game__name=game_name)
+
+    return Response([
+        {
+            "result_id": r.result_id,
+            "game": r.puzzle.game.name,
+            "puzzle_number": r.puzzle.puzzle_number,
+            "puzzle_date": r.puzzle.puzzle_date,
+            "completed": r.completed,
+            "score": r.score,
+            "time_logged": r.time_logged,
+        }
+        for r in results
+    ])
+
+@api_view(["GET"])
+def my_missed(request):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    player = request.user.account.player
+
+    end, error = get_date_param(request, "to", timezone.localdate())
+    if error:
+        return error
+    start, error = get_date_param(request, "from", end - timedelta(days=13))
+    if error:
+        return error
+    if start > end:
+        return Response({"error": "from must be on or before to."}, status=400)
+    if (end - start).days > 365:
+        return Response({"error": "Range can be at most one year."}, status=400)
+
+    game_id = None
+    if request.query_params.get("game"):
+        game, error = get_game_or_error(request)
+        if error:
+            return error
+        game_id = game.game_id
+
+    with connection.cursor() as cur:
+        cur.execute("""
+            SELECT d::date
+            FROM generate_series(%s::date, %s::date, '1 day'::interval) AS d
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM result r JOIN puzzle pz USING (puzzle_id)
+                WHERE r.player_id = %s
+                  AND pz.puzzle_date = d::date
+                  AND (%s::int IS NULL OR pz.game_id = %s)
+            )
+            ORDER BY 1
+        """, [start, end, player.player_id, game_id, game_id])
+        days = [row[0] for row in cur.fetchall()]
+
+    return Response({"from": start, "to": end, "missed": days})
+
+@api_view(["GET"])
+def players_search(request):
+    query = (request.query_params.get("search") or "").strip()
+    if not query:
+        return Response({"error": "Add ?search=<text> to the URL."}, status=400)
+
+    me_id = request.user.account.player.player_id if hasattr(request.user, "account") else None
+    players = (Player.objects
+               .filter(username__icontains=query)
+               .exclude(player_id=me_id)
+               .order_by("username")[:20])
+
+    return Response([{"player_id": p.player_id, "username": p.username} for p in players])
