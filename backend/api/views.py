@@ -8,7 +8,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from datetime import date
+from datetime import date, timedelta
 from django.db import connection
 from django.utils import timezone
 
@@ -169,6 +169,12 @@ def my_stats(request):
     game, error = get_game_or_error(request)
     if error:
         return error
+
+    today_param = request.query_params.get("today")
+    try:
+        today = date.fromisoformat(today_param) if today_param else timezone.localdate()
+    except ValueError:
+        return Response({"error": "today must be YYYY-MM-DD."}, status=400)
     
     with connection.cursor() as cur:
         cur.execute("""
@@ -198,9 +204,9 @@ def my_stats(request):
                     FROM runs GROUP BY grp
                 )
                 SELECT COALESCE(MAX(len), 0),
-                    COALESCE(MAX(len) FILTER (WHERE last_day >= CURRENT_DATE - 1), 0)
+                    COALESCE(MAX(len) FILTER (WHERE last_day >= %s), 0)
                 FROM streaks
-        """, [player.player_id, game.game_id])
+        """, [player.player_id, game.game_id, today - timedelta(days=1)])
         longest_streak, current_streak = cur.fetchone()
 
     best = max_score if game.scoring_type else min_score
