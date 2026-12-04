@@ -4,6 +4,7 @@ from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from rest_framework import status
@@ -13,7 +14,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Account, Game, MemberOf, Player, PlayerGroup, Puzzle, Result
+from .models import Account, FriendsWith, Game, MemberOf, Player, PlayerGroup, Puzzle, Result
 from .parsers import PARSERS
 
 User = get_user_model()
@@ -495,3 +496,105 @@ def group_leaderboard(request, group_id):
         "higher_is_better": game.scoring_type,
         "entries": leaderboard_rows(game, day, group_id=group.group_id),
     })
+
+
+@api_view(["GET"])
+def friends(request):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    me = request.user.account.player.player_id
+
+    with connection.cursor() as cur:
+        cur.execute("""
+            SELECT p.player_id, p.username, f.since
+            FROM friends_with f
+            JOIN player p ON p.player_id = CASE WHEN f.requester_id = %s
+                                                THEN f.addressee_id
+                                                ELSE f.requester_id END
+            WHERE f.status = 'accepted'
+              AND %s IN (f.requester_id, f.addressee_id)
+            ORDER BY p.username
+        """, [me, me])
+        return Response([
+            {"player_id": pid, "username": username, "since": since}
+            for pid, username, since in cur.fetchall()
+        ])
+
+
+@api_view(["GET", "POST"])
+def friend_requests(request):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    me = request.user.account.player
+
+    if request.method == "GET":
+        incoming = (FriendsWith.objects
+                    .filter(addressee=me, status="pending")
+                    .select_related("requester")
+                    .order_by("requester__username"))
+        outgoing = (FriendsWith.objects
+                    .filter(requester=me, status="pending")
+                    .select_related("addressee")
+                    .order_by("addressee__username"))
+        return Response({
+            "incoming": [{"player_id": f.requester.player_id, "username": f.requester.username}
+                         for f in incoming],
+            "outgoing": [{"player_id": f.addressee.player_id, "username": f.addressee.username}
+                         for f in outgoing],
+        })
+
+    # POST: send a request
+    try:
+        other = Player.objects.get(player_id=request.data.get("player_id"))
+    except (Player.DoesNotExist, ValueError, TypeError):
+        return Response({"error": "Player not found."}, status=404)
+    if other.player_id == me.player_id:
+        return Response({"error": "You can't friend yourself."}, status=400)
+
+    existing = FriendsWith.objects.filter(
+        Q(requester=me, addressee=other) | Q(requester=other, addressee=me)
+    ).first()
+    if existing:
+        if existing.status == "accepted":
+            msg = "Already friends."
+        elif existing.requester_id == other.player_id:
+            msg = "They already sent you a request. Accept it instead."
+        else:
+            msg = "Request already sent."
+        return Response({"error": msg}, status=409)
+
+    try:
+        FriendsWith.objects.create(requester=me, addressee=other, status="pending")
+    except IntegrityError:
+        return Response({"error": "Friend request already exists."}, status=409)
+
+    return Response({"player_id": other.player_id, "username": other.username,
+                     "status": "pending"}, status=201)
+
+
+@api_view(["POST"])
+def friend_accept(request, player_id):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    me = request.user.account.player
+
+    updated = (FriendsWith.objects
+               .filter(requester_id=player_id, addressee=me, status="pending")
+               .update(status="accepted", since=timezone.localdate()))
+    if not updated:
+        return Response({"error": "No pending request from that player."}, status=404)
+    return Response({"player_id": player_id, "status": "accepted"})
+
+
+@api_view(["POST"])
+def friend_decline(request, player_id):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    me = request.user.account.player
+
+    deleted, _ = (FriendsWith.objects
+                  .filter(requester_id=player_id, addressee=me, status="pending")
+                  .delete())
+    if not deleted:
+        return Response({"error": "No pending request from that player."}, status=404)
+    return Response(status=204)

@@ -23,4 +23,9 @@ urlpatterns = [
     path("groups/<int:group_id>/", views.group_detail),
     path("groups/<int:group_id>/members/", views.group_add_member),
     path("groups/<int:group_id>/leaderboard/", views.group_leaderboard),
+
+    path("friends/", views.friends),
+    path("friends/requests/", views.friend_requests),
+    path("friends/requests/<int:player_id>/accept/", views.friend_accept),
+    path("friends/requests/<int:player_id>/decline/", views.friend_decline),
 ]
