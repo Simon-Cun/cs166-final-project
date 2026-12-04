@@ -19,10 +19,6 @@ from .parsers import PARSERS
 User = get_user_model()
 
 
-# =============================================================================
-# Helpers
-# =============================================================================
-
 def player_json(player):
     return {
         "player_id": player.player_id,
@@ -85,10 +81,6 @@ def leaderboard_rows(game, day, group_id=None):
         ]
 
 
-# =============================================================================
-# Auth: /api/auth/...
-# =============================================================================
-
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def register(request):
@@ -146,10 +138,6 @@ def me(request):
     return Response(player_json(request.user.account.player))
 
 
-# =============================================================================
-# Games: /api/games/
-# =============================================================================
-
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def games(request):
@@ -164,10 +152,6 @@ def games(request):
         for g in Game.objects.order_by("name")
     ])
 
-
-# =============================================================================
-# Results: /api/results/ (log one)
-# =============================================================================
 
 @api_view(["POST"])
 def results(request):
@@ -227,10 +211,6 @@ def results(request):
         "time_logged": result.time_logged,
     }, status=201)
 
-
-# =============================================================================
-# Me: /api/me/... (my stats, history, missed days)
-# =============================================================================
 
 @api_view(["GET"])
 def my_stats(request):
@@ -364,10 +344,6 @@ def my_missed(request):
     return Response({"from": start, "to": end, "missed": days})
 
 
-# =============================================================================
-# Leaderboard: /api/leaderboard/
-# =============================================================================
-
 @api_view(["GET"])
 def leaderboard(request):
     game, error = get_game_or_error(request)
@@ -387,10 +363,6 @@ def leaderboard(request):
     })
 
 
-# =============================================================================
-# Players: /api/players/?search=
-# =============================================================================
-
 @api_view(["GET"])
 def players_search(request):
     query = (request.query_params.get("search") or "").strip()
@@ -405,10 +377,6 @@ def players_search(request):
 
     return Response([{"player_id": p.player_id, "username": p.username} for p in players])
 
-
-# =============================================================================
-# Groups: /api/groups/...
-# =============================================================================
 
 @api_view(["GET", "POST"])
 def groups(request):
@@ -452,3 +420,78 @@ def groups(request):
         "role": "admin",
         "date_created": group.date_created,
     }, status=201)
+
+
+@api_view(["GET"])
+def group_detail(request, group_id):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    group, my_role = get_membership(request.user.account.player, group_id)
+    if group is None:
+        return Response({"error": "Group not found."}, status=404)
+
+    members = (MemberOf.objects
+               .filter(group=group)
+               .select_related("player")
+               .order_by("role", "player__username"))
+    return Response({
+        "group_id": group.group_id,
+        "name": group.name,
+        "date_created": group.date_created,
+        "my_role": my_role,
+        "members": [
+            {"player_id": m.player.player_id, "username": m.player.username,
+             "role": m.role, "joined_on": m.joined_on}
+            for m in members
+        ],
+    })
+
+
+@api_view(["POST"])
+def group_add_member(request, group_id):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    group, my_role = get_membership(request.user.account.player, group_id)
+    if group is None:
+        return Response({"error": "Group not found."}, status=404)
+    if my_role != "admin":
+        return Response({"error": "Only the group admin can add members."}, status=403)
+
+    try:
+        new_player = Player.objects.get(player_id=request.data.get("player_id"))
+    except (Player.DoesNotExist, ValueError, TypeError):
+        return Response({"error": "Player not found."}, status=404)
+
+    if MemberOf.objects.filter(group=group, player=new_player).exists():
+        return Response({"error": "Already a member."}, status=409)
+
+    MemberOf.objects.create(player=new_player, group=group, role="member")
+    return Response({"player_id": new_player.player_id,
+                     "username": new_player.username, "role": "member"}, status=201)
+
+
+@api_view(["GET"])
+def group_leaderboard(request, group_id):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    group, _ = get_membership(request.user.account.player, group_id)
+    if group is None:
+        return Response({"error": "Group not found."}, status=404)
+
+    game, error = get_game_or_error(request)
+    if error:
+        return error
+    day, error = get_date_param(request, "date", timezone.localdate())
+    if error:
+        return error
+
+    puzzle = Puzzle.objects.filter(game=game, puzzle_date=day).first()
+    return Response({
+        "group_id": group.group_id,
+        "group": group.name,
+        "game": game.name,
+        "date": day,
+        "puzzle_number": puzzle.puzzle_number if puzzle else None,
+        "higher_is_better": game.scoring_type,
+        "entries": leaderboard_rows(game, day, group_id=group.group_id),
+    })

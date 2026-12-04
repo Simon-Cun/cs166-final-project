@@ -20,4 +20,7 @@ urlpatterns = [
     path("players/", views.players_search),
 
     path("groups/", views.groups),
+    path("groups/<int:group_id>/", views.group_detail),
+    path("groups/<int:group_id>/members/", views.group_add_member),
+    path("groups/<int:group_id>/leaderboard/", views.group_leaderboard),
 ]
