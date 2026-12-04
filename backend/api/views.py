@@ -1,21 +1,27 @@
+from datetime import date, timedelta
+
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from django.db import transaction, IntegrityError
+from django.db import IntegrityError, connection, transaction
+from django.utils import timezone
+
 from rest_framework import status
 # ^ later improvement change status codes to be more explicit
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from datetime import date, timedelta
-from django.db import connection
-from django.utils import timezone
 
-from .models import Account, Player, Game, Puzzle, Result, PlayerGroup, MemberOf
+from .models import Account, Game, MemberOf, Player, PlayerGroup, Puzzle, Result
 from .parsers import PARSERS
 
 User = get_user_model()
+
+
+# =============================================================================
+# Helpers
+# =============================================================================
 
 def player_json(player):
     return {
@@ -24,6 +30,7 @@ def player_json(player):
         "email": player.email,
         "date_joined": player.date_joined,
     }
+
 
 def get_game_or_error(request):
     name = request.query_params.get("game")
@@ -34,6 +41,7 @@ def get_game_or_error(request):
     except Game.DoesNotExist:
         return None, Response({"error": "Unknown game."}, status=404)
 
+
 def get_date_param(request, name, default):
     value = request.query_params.get(name)
     if not value:
@@ -42,6 +50,44 @@ def get_date_param(request, name, default):
         return date.fromisoformat(value), None
     except ValueError:
         return None, Response({"error": f"{name} must be YYYY-MM-DD."}, status=400)
+
+
+def get_membership(player, group_id):
+    """Returns (group, my_role), or (None, None) if the group doesn't exist or I'm not in it."""
+    m = (MemberOf.objects
+         .select_related("group")
+         .filter(player=player, group_id=group_id)
+         .first())
+    return (m.group, m.role) if m else (None, None)
+
+
+def leaderboard_rows(game, day, group_id=None):
+    with connection.cursor() as cur:
+        cur.execute("""
+            SELECT RANK() OVER (
+                       ORDER BY r.completed DESC,
+                                CASE WHEN g.scoring_type THEN -r.score ELSE r.score END
+                   ) AS rank,
+                   p.username, r.score, r.completed
+            FROM result r
+            JOIN puzzle pz USING (puzzle_id)
+            JOIN game g    USING (game_id)
+            JOIN player p  USING (player_id)
+            WHERE g.game_id = %s AND pz.puzzle_date = %s
+              AND (%s::int IS NULL OR EXISTS (
+                    SELECT 1 FROM member_of m
+                    WHERE m.group_id = %s AND m.player_id = r.player_id))
+            ORDER BY rank, p.username
+        """, [game.game_id, day, group_id, group_id])
+        return [
+            {"rank": rank, "username": username, "score": score, "completed": completed}
+            for rank, username, score, completed in cur.fetchall()
+        ]
+
+
+# =============================================================================
+# Auth: /api/auth/...
+# =============================================================================
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
@@ -70,32 +116,58 @@ def register(request):
     player.refresh_from_db()
     return Response({"token": token.key, "player": player_json(player)}, status=201)
 
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def login(request):
     user = authenticate(
-        username = request.data.get("username"),
-        password = request.data.get("password"),
+        username=request.data.get("username"),
+        password=request.data.get("password"),
     )
-    
     if user is None:
         return Response({"error": "Wrong username or password."}, status=401)
     if not hasattr(user, "account"):
         return Response({"error": "No player linked to this account."}, status=403)
-    
+
     token, _ = Token.objects.get_or_create(user=user)
     return Response({"token": token.key, "player": player_json(user.account.player)}, status=200)
+
 
 @api_view(["POST"])
 def logout(request):
     request.auth.delete()
     return Response(status=204)
 
+
 @api_view(["GET"])
 def me(request):
     if not hasattr(request.user, "account"):
         return Response({"error": "No player linked to this account."}, status=403)
     return Response(player_json(request.user.account.player))
+
+
+# =============================================================================
+# Games: /api/games/
+# =============================================================================
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def games(request):
+    return Response([
+        {
+            "game_id": g.game_id,
+            "name": g.name,
+            "url": g.url,
+            "score_label": g.score_label,
+            "higher_is_better": g.scoring_type,
+        }
+        for g in Game.objects.order_by("name")
+    ])
+
+
+# =============================================================================
+# Results: /api/results/ (log one)
+# =============================================================================
 
 @api_view(["POST"])
 def results(request):
@@ -116,7 +188,7 @@ def results(request):
     except Game.DoesNotExist:
         return Response({"error": "Unsupported game."}, status=400)
 
-    # 3. Parse the share text.
+    # 3. Parse the share text
     try:
         parsed = parser(share_text)
     except ValueError as e:
@@ -155,19 +227,10 @@ def results(request):
         "time_logged": result.time_logged,
     }, status=201)
 
-@api_view(["GET"])
-@permission_classes([AllowAny])
-def games(request):
-    return Response([
-        {
-            "game_id": g.game_id,
-            "name": g.name,
-            "url": g.url,
-            "score_label": g.score_label,
-            "higher_is_better": g.scoring_type,
-        }
-        for g in Game.objects.order_by("name")
-    ])
+
+# =============================================================================
+# Me: /api/me/... (my stats, history, missed days)
+# =============================================================================
 
 @api_view(["GET"])
 def my_stats(request):
@@ -178,13 +241,10 @@ def my_stats(request):
     game, error = get_game_or_error(request)
     if error:
         return error
+    today, error = get_date_param(request, "today", timezone.localdate())
+    if error:
+        return error
 
-    today_param = request.query_params.get("today")
-    try:
-        today = date.fromisoformat(today_param) if today_param else timezone.localdate()
-    except ValueError:
-        return Response({"error": "today must be YYYY-MM-DD."}, status=400)
-    
     with connection.cursor() as cur:
         cur.execute("""
             SELECT COUNT(*),
@@ -196,25 +256,25 @@ def my_stats(request):
             JOIN puzzle pz USING (puzzle_id)
             WHERE r.player_id = %s AND pz.game_id = %s
         """, [player.player_id, game.game_id])
-        played, completion, avg_score, max_score, min_score = cur.fetchone();
+        played, completion, avg_score, max_score, min_score = cur.fetchone()
 
         cur.execute("""
-                WITH days AS (
-                    SELECT pz.puzzle_date AS d
-                    FROM result r JOIN puzzle pz USING (puzzle_id)
-                    WHERE r.player_id = %s AND pz.game_id = %s AND r.completed
-                ),
-                runs AS (
-                    SELECT d, d - (ROW_NUMBER() OVER (ORDER BY d))::int AS grp
-                    FROM days
-                ),
-                streaks AS (
-                    SELECT COUNT(*) AS len, MAX(d) AS last_day
-                    FROM runs GROUP BY grp
-                )
-                SELECT COALESCE(MAX(len), 0),
-                    COALESCE(MAX(len) FILTER (WHERE last_day >= %s), 0)
-                FROM streaks
+            WITH days AS (
+                SELECT pz.puzzle_date AS d
+                FROM result r JOIN puzzle pz USING (puzzle_id)
+                WHERE r.player_id = %s AND pz.game_id = %s AND r.completed
+            ),
+            runs AS (
+                SELECT d, d - (ROW_NUMBER() OVER (ORDER BY d))::int AS grp
+                FROM days
+            ),
+            streaks AS (
+                SELECT COUNT(*) AS len, MAX(d) AS last_day
+                FROM runs GROUP BY grp
+            )
+            SELECT COALESCE(MAX(len), 0),
+                   COALESCE(MAX(len) FILTER (WHERE last_day >= %s), 0)
+            FROM streaks
         """, [player.player_id, game.game_id, today - timedelta(days=1)])
         longest_streak, current_streak = cur.fetchone()
 
@@ -230,50 +290,6 @@ def my_stats(request):
         "best_score": best,
     })
 
-def leaderboard_rows(game, day, group_id=None):
-    with connection.cursor() as cur:
-        cur.execute("""
-            SELECT RANK() OVER (
-                       ORDER BY r.completed DESC,
-                                CASE WHEN g.scoring_type THEN -r.score ELSE r.score END
-                   ) AS rank,
-                   p.username, r.score, r.completed
-            FROM result r
-            JOIN puzzle pz USING (puzzle_id)
-            JOIN game g    USING (game_id)
-            JOIN player p  USING (player_id)
-            WHERE g.game_id = %s AND pz.puzzle_date = %s
-              AND (%s::int IS NULL OR EXISTS (
-                    SELECT 1 FROM member_of m
-                    WHERE m.group_id = %s AND m.player_id = r.player_id))
-            ORDER BY rank, p.username
-        """, [game.game_id, day, group_id, group_id])
-        return [
-            {"rank": rank, "username": username, "score": score, "completed": completed}
-            for rank, username, score, completed in cur.fetchall()
-        ]
-    
-@api_view(["GET"])
-def leaderboard(request):
-    game, error = get_game_or_error(request)
-    if error:
-        return error
-
-    date_param = request.query_params.get("date")
-    try:
-        day = date.fromisoformat(date_param) if date_param else timezone.localdate()
-    except ValueError:
-        return Response({"error": "Date must be YYYY-MM-DD."}, status=400)
-
-    puzzle = Puzzle.objects.filter(game=game, puzzle_date=day).first()
-
-    return Response({
-        "game": game.name,
-        "date": day,
-        "puzzle_number": puzzle.puzzle_number if puzzle else None,
-        "higher_is_better": game.scoring_type,
-        "entries": leaderboard_rows(game, day),
-    })
 
 @api_view(["GET"])
 def my_results(request):
@@ -304,6 +320,7 @@ def my_results(request):
         }
         for r in results
     ])
+
 
 @api_view(["GET"])
 def my_missed(request):
@@ -346,6 +363,34 @@ def my_missed(request):
 
     return Response({"from": start, "to": end, "missed": days})
 
+
+# =============================================================================
+# Leaderboard: /api/leaderboard/
+# =============================================================================
+
+@api_view(["GET"])
+def leaderboard(request):
+    game, error = get_game_or_error(request)
+    if error:
+        return error
+    day, error = get_date_param(request, "date", timezone.localdate())
+    if error:
+        return error
+
+    puzzle = Puzzle.objects.filter(game=game, puzzle_date=day).first()
+    return Response({
+        "game": game.name,
+        "date": day,
+        "puzzle_number": puzzle.puzzle_number if puzzle else None,
+        "higher_is_better": game.scoring_type,
+        "entries": leaderboard_rows(game, day),
+    })
+
+
+# =============================================================================
+# Players: /api/players/?search=
+# =============================================================================
+
 @api_view(["GET"])
 def players_search(request):
     query = (request.query_params.get("search") or "").strip()
@@ -359,3 +404,51 @@ def players_search(request):
                .order_by("username")[:20])
 
     return Response([{"player_id": p.player_id, "username": p.username} for p in players])
+
+
+# =============================================================================
+# Groups: /api/groups/...
+# =============================================================================
+
+@api_view(["GET", "POST"])
+def groups(request):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    player = request.user.account.player
+
+    if request.method == "GET":
+        memberships = (MemberOf.objects
+                       .filter(player=player)
+                       .select_related("group")
+                       .order_by("group__name"))
+        return Response([
+            {
+                "group_id": m.group.group_id,
+                "name": m.group.name,
+                "role": m.role,
+                "member_count": MemberOf.objects.filter(group=m.group).count(),
+            }
+            for m in memberships
+        ])
+
+    # POST: create a group, with me as admin
+    name = (request.data.get("name") or "").strip()
+    if not name:
+        return Response({"error": "Group name is required."}, status=400)
+    if PlayerGroup.objects.filter(name=name).exists():
+        return Response({"error": "Group name already taken."}, status=409)
+
+    try:
+        with transaction.atomic():
+            group = PlayerGroup.objects.create(name=name, creator=player)
+            MemberOf.objects.create(player=player, group=group, role="admin")
+    except IntegrityError:
+        return Response({"error": "Group name already taken."}, status=409)
+
+    group.refresh_from_db()
+    return Response({
+        "group_id": group.group_id,
+        "name": group.name,
+        "role": "admin",
+        "date_created": group.date_created,
+    }, status=201)
