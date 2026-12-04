@@ -6,11 +6,21 @@ urlpatterns = [
     path("auth/login/", views.login),
     path("auth/logout/", views.logout),
     path("auth/me/", views.me),
-    path("results/", views.results),
+
     path("games/", views.games),
+
+    path("results/", views.results),
+
     path("me/stats/", views.my_stats),
-    path("leaderboard/", views.leaderboard),
     path("me/results/", views.my_results),
     path("me/missed/", views.my_missed),
+
+    path("leaderboard/", views.leaderboard),
+
     path("players/", views.players_search),
+
+    path("groups/", views.groups),
+    path("groups/<int:group_id>/", views.group_detail),
+    path("groups/<int:group_id>/members/", views.group_add_member),
+    path("groups/<int:group_id>/leaderboard/", views.group_leaderboard),
 ]
