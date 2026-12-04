@@ -8,6 +8,9 @@ from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from datetime import date, timedelta
+from django.db import connection
+from django.utils import timezone
 
 from .models import Account, Player, Game, Puzzle, Result
 from .parsers import PARSERS
@@ -22,6 +25,15 @@ def player_json(player):
         "date_joined": player.date_joined,
     }
 
+def get_game_or_error(request):
+    name = request.query_params.get("game")
+    if not name:
+        return None, Response({"error": "Add ?game=<name> to the URL."}, status=400)
+    try:
+        return Game.objects.get(name=name), None
+    except Game.DoesNotExist:
+        return None, Response({"error": "Unknown game."}, status=404)
+    
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def register(request):
@@ -133,3 +145,119 @@ def results(request):
         "score": result.score,
         "time_logged": result.time_logged,
     }, status=201)
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def games(request):
+    return Response([
+        {
+            "game_id": g.game_id,
+            "name": g.name,
+            "url": g.url,
+            "score_label": g.score_label,
+            "higher_is_better": g.scoring_type,
+        }
+        for g in Game.objects.order_by("name")
+    ])
+
+@api_view(["GET"])
+def my_stats(request):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    player = request.user.account.player
+
+    game, error = get_game_or_error(request)
+    if error:
+        return error
+
+    today_param = request.query_params.get("today")
+    try:
+        today = date.fromisoformat(today_param) if today_param else timezone.localdate()
+    except ValueError:
+        return Response({"error": "today must be YYYY-MM-DD."}, status=400)
+    
+    with connection.cursor() as cur:
+        cur.execute("""
+            SELECT COUNT(*),
+                   AVG(r.completed::int),
+                   AVG(r.score),
+                   MAX(r.score) FILTER (WHERE r.completed),
+                   MIN(r.score) FILTER (WHERE r.completed)
+            FROM result r
+            JOIN puzzle pz USING (puzzle_id)
+            WHERE r.player_id = %s AND pz.game_id = %s
+        """, [player.player_id, game.game_id])
+        played, completion, avg_score, max_score, min_score = cur.fetchone();
+
+        cur.execute("""
+                WITH days AS (
+                    SELECT pz.puzzle_date AS d
+                    FROM result r JOIN puzzle pz USING (puzzle_id)
+                    WHERE r.player_id = %s AND pz.game_id = %s AND r.completed
+                ),
+                runs AS (
+                    SELECT d, d - (ROW_NUMBER() OVER (ORDER BY d))::int AS grp
+                    FROM days
+                ),
+                streaks AS (
+                    SELECT COUNT(*) AS len, MAX(d) AS last_day
+                    FROM runs GROUP BY grp
+                )
+                SELECT COALESCE(MAX(len), 0),
+                    COALESCE(MAX(len) FILTER (WHERE last_day >= %s), 0)
+                FROM streaks
+        """, [player.player_id, game.game_id, today - timedelta(days=1)])
+        longest_streak, current_streak = cur.fetchone()
+
+    best = max_score if game.scoring_type else min_score
+
+    return Response({
+        "game": game.name,
+        "days_played": played,
+        "completion_rate": round(float(completion), 2) if completion is not None else None,
+        "current_streak": current_streak,
+        "longest_streak": longest_streak,
+        "average_score": round(float(avg_score), 1) if avg_score is not None else None,
+        "best_score": best,
+    })
+
+@api_view(["GET"])
+def leaderboard(request):
+    game, error = get_game_or_error(request)
+    if error:
+        return error
+
+    date_param = request.query_params.get("date")
+    try:
+        day = date.fromisoformat(date_param) if date_param else timezone.localdate()
+    except ValueError:
+        return Response({"error": "Date must be YYYY-MM-DD."}, status=400)
+
+    puzzle = Puzzle.objects.filter(game=game, puzzle_date=day).first()
+
+    with connection.cursor() as cur:
+        cur.execute("""
+            SELECT RANK() OVER (
+                       ORDER BY r.completed DESC,
+                                CASE WHEN g.scoring_type THEN -r.score ELSE r.score END
+                   ) AS rank,
+                   p.username, r.score, r.completed
+            FROM result r
+            JOIN puzzle pz USING (puzzle_id)
+            JOIN game g    USING (game_id)
+            JOIN player p  USING (player_id)
+            WHERE g.game_id = %s AND pz.puzzle_date = %s
+            ORDER BY rank, p.username
+        """, [game.game_id, day])
+        rows = cur.fetchall()
+
+    return Response({
+        "game": game.name,
+        "date": day,
+        "puzzle_number": puzzle.puzzle_number if puzzle else None,
+        "higher_is_better": game.scoring_type,
+        "entries": [
+            {"rank": rank, "username": username, "score": score, "completed": completed}
+            for rank, username, score, completed in rows
+        ],
+    })
