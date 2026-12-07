@@ -60,7 +60,7 @@ export default function GameCard({ game, token }: Props) {
                 <>
                     <div className="flex gap-6">
                         <div>
-                            <p className="text-3xl font-bold text-brand">{state.stats.current_streak}</p>
+                            <p className="text-3xl font-bold text-streak">{state.stats.current_streak}</p>
                             <p className="text-sm text-white/70">Current streak</p>
                         </div>
                         <div>
