@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import Navbar from "@/components/Navbar";
 import { saveSession, useSession } from "@/lib/auth";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -55,7 +57,9 @@ export default function SignUp() {
     }
 
     return (
-        <div className="flex min-h-screen items-center justify-center bg-background p-6">
+        <div className="flex min-h-screen flex-col bg-background">
+            <Navbar />
+            <div className="flex flex-1 items-center justify-center p-6">
             <form
                 onSubmit={handleSubmit}
                 className="w-full max-w-sm space-y-4 rounded-xl bg-tileBackground/20 p-8 shadow-lg"
@@ -126,7 +130,15 @@ export default function SignUp() {
                 >
                     {loading ? "Signing up..." : "Sign Up"}
                 </button>
+
+                <p className="text-center text-sm text-white/70">
+                    Already have an account?{" "}
+                    <Link href="/LogIn" className="font-semibold text-brand hover:underline">
+                        Log in
+                    </Link>
+                </p>
             </form>
+            </div>
         </div>
     );
 }

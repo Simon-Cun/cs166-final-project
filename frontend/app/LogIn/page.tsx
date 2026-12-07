@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import Navbar from "@/components/Navbar";
 import { saveSession, useSession } from "@/lib/auth";
 
 
@@ -50,7 +52,9 @@ export default function LogIn() {
     }
 
     return (
-        <div className="flex min-h-screen items-center justify-center bg-background p-6">
+        <div className="flex min-h-screen flex-col bg-background">
+            <Navbar />
+            <div className="flex flex-1 items-center justify-center p-6">
             <form
             onSubmit={handleSubmit}
             className="w-full max-w-sm space-y-4 rounded-xl bg-tileBackground/20 p-8 shadow-lg"
@@ -93,8 +97,16 @@ export default function LogIn() {
                     {loading ? "Logging in..." : "Log In"}
                 </button>
 
+                <p className="text-center text-sm text-white/70">
+                    Don&apos;t have an account?{" "}
+                    <Link href="/SignUp" className="font-semibold text-brand hover:underline">
+                        Sign up
+                    </Link>
+                </p>
+
             </form>
 
+            </div>
         </div>
     );
 
