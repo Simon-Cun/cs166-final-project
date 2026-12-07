@@ -15,7 +15,7 @@ export default function LogIn() {
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
-        if (session) router.replace("/");
+        if (session) router.replace("/Dashboard");
 
     }, [session, router]);
 
@@ -41,7 +41,7 @@ export default function LogIn() {
             }
 
             saveSession({token: data.token, player: data.player});
-            router.push("/");
+            router.push("/Dashboard");
         } catch {
             setError("Could not reach server. Please try again");
         } finally {

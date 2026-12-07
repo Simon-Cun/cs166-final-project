@@ -11,12 +11,12 @@ export default function Home() {
       {session === undefined ? null : session ? (
         <>
           <h1>Welcome back, {session.player.username}</h1>
-          <button onClick={clearSession}>Log Out</button>
+          <button onClick={clearSession} className="text-white">Log Out</button>
         </>
       ) : (
         <>
           <h1>Welcome to the Home Page</h1>
-          <button onClick={() => router.push("/SignUp")}>Go to Sign Up</button>
+          <button onClick={() => router.push("/SignUp")} className="text-white">Go to Sign Up</button>
         </>
       )}
     </div>
