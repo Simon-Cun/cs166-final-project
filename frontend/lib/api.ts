@@ -11,6 +11,18 @@ export async function apiGet<T>(path: string, token: string): Promise<T> {
 }
 
 
+export async function apiPost<T>(path: string, token: string, body?: unknown): Promise<T> {
+    const res = await fetch(`${API_URL}/api${path}`, {
+        method: "POST",
+        headers: { Authorization: `Token ${token}`, "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
+    return data as T;
+}
+
+
 export function todayISO(): string {
     const d = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
@@ -66,4 +78,18 @@ export type LeaderboardResult = {
     puzzle_date: string;
     completed: boolean;
     score: number | null;
+};
+
+export type PlayerSummary = {
+    player_id: number;
+    username: string;
+};
+
+export type Friend = PlayerSummary & {
+    since: string;
+};
+
+export type FriendRequests = {
+    incoming: PlayerSummary[];
+    outgoing: PlayerSummary[];
 };
