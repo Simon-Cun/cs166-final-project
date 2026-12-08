@@ -366,17 +366,28 @@ def leaderboard(request):
 
 @api_view(["GET"])
 def leaderboard_results(request):
-    """Every logged result for the leaderboard games, so the frontend can rank them itself."""
+    """Every logged result by members of one of my groups, so the frontend can rank them itself."""
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    try:
+        group_id = int(request.query_params.get("group_id", ""))
+    except ValueError:
+        return Response({"error": "Add ?group_id=<id> to the URL."}, status=400)
+    group, _ = get_membership(request.user.account.player, group_id)
+    if group is None:
+        return Response({"error": "Group not found."}, status=404)
+
     with connection.cursor() as cur:
         cur.execute("""
             SELECT p.username, g.name, pz.puzzle_date, r.completed, r.score
             FROM result r
-            JOIN puzzle pz USING (puzzle_id)
-            JOIN game g    USING (game_id)
-            JOIN player p  USING (player_id)
+            JOIN puzzle pz   USING (puzzle_id)
+            JOIN game g      USING (game_id)
+            JOIN player p    USING (player_id)
+            JOIN member_of m ON m.player_id = r.player_id AND m.group_id = %s
             WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
             ORDER BY pz.puzzle_date, p.username
-        """)
+        """, [group.group_id])
         return Response([
             {"username": username, "game": game, "puzzle_date": puzzle_date,
              "completed": completed, "score": score}
@@ -485,6 +496,14 @@ def group_add_member(request, group_id):
 
     if MemberOf.objects.filter(group=group, player=new_player).exists():
         return Response({"error": "Already a member."}, status=409)
+
+    me = request.user.account.player
+    is_friend = FriendsWith.objects.filter(
+        Q(requester=me, addressee=new_player) | Q(requester=new_player, addressee=me),
+        status="accepted",
+    ).exists()
+    if not is_friend:
+        return Response({"error": "You can only add friends to your group."}, status=403)
 
     MemberOf.objects.create(player=new_player, group=group, role="member")
     return Response({"player_id": new_player.player_id,

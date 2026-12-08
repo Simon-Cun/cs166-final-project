@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { getSession, useSession } from "@/lib/auth";
-import { apiGet, todayISO, type LeaderboardResult } from "@/lib/api";
+import { apiGet, todayISO, type GroupSummary, type LeaderboardResult } from "@/lib/api";
 
 type Board = "Overall" | "Wordle" | "Krillion" | "Connections";
 type Period = "today" | "week" | "all";
@@ -85,17 +86,38 @@ function buildRows(results: LeaderboardResult[], board: Board, period: Period): 
 }
 
 export default function Leaderboard() {
+    const [groups, setGroups] = useState<GroupSummary[] | null>(null);
+    const [groupId, setGroupId] = useState<number | null>(null);
     const [results, setResults] = useState<LeaderboardResult[] | null>(null);
     const [error, setError] = useState("");
     const [board, setBoard] = useState<Board>("Overall");
     const [period, setPeriod] = useState<Period>("today");
 
-
+    // Load my groups, and show the first one by default
     useEffect(() => {
         const session = getSession();
         if (!session) return;
         let cancelled = false;
-        apiGet<LeaderboardResult[]>("/leaderboard/results/", session.token)
+        apiGet<GroupSummary[]>("/groups/", session.token)
+            .then((g) => {
+                if (cancelled) return;
+                setGroups(g);
+                setGroupId(g.length > 0 ? g[0].group_id : null);
+            })
+            .catch((e: Error) => {
+                if (!cancelled) setError(e.message);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // Load the selected group's results
+    useEffect(() => {
+        const session = getSession();
+        if (!session || groupId === null) return;
+        let cancelled = false;
+        apiGet<LeaderboardResult[]>(`/leaderboard/results/?group_id=${groupId}`, session.token)
             .then((r) => {
                 if (!cancelled) setResults(r);
             })
@@ -105,7 +127,7 @@ export default function Leaderboard() {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [groupId]);
 
     const rows = useMemo(
         () => (results ? buildRows(results, board, period) : []),
@@ -122,7 +144,24 @@ export default function Leaderboard() {
                 <div className="flex w-full max-w-3xl flex-col gap-4 rounded-xl border-2 border-tileBackground bg-tileBackground/20 p-5">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                         <h1 className="text-3xl font-bold">Leaderboard</h1>
-                        <div className="flex gap-3">
+                        <div className="flex flex-wrap gap-3">
+                            {groups && groups.length > 1 && (
+                                <select
+                                    aria-label="Group"
+                                    value={groupId ?? ""}
+                                    onChange={(e) => {
+                                        setResults(null);
+                                        setGroupId(Number(e.target.value));
+                                    }}
+                                    className="rounded-md border border-tileBackground bg-background px-3 py-2 font-semibold"
+                                >
+                                    {groups.map((g) => (
+                                        <option key={g.group_id} value={g.group_id}>
+                                            {g.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
                             <select
                                 aria-label="Leaderboard"
                                 value={board}
@@ -150,8 +189,20 @@ export default function Leaderboard() {
                         </div>
                     </div>
 
+                    {groups && groups.length === 1 && (
+                        <p className="-mt-2 font-semibold text-brand">{groups[0].name}</p>
+                    )}
+
                     {message && <p className="text-sm text-red-400">{message}</p>}
-                    {!message && !results && <p className="text-white/60">Loading…</p>}
+                    {!message && groups && groups.length === 0 && (
+                        <p className="text-white/70">
+                            You&apos;re not in a group yet.{" "}
+                            <Link href="/Social" className="font-semibold text-brand hover:underline">
+                                Create or join one →
+                            </Link>
+                        </p>
+                    )}
+                    {!message && !results && groups?.length !== 0 && <p className="text-white/60">Loading…</p>}
                     {results && rows.length === 0 && (
                         <p className="text-white/60">No results for this period yet.</p>
                     )}
