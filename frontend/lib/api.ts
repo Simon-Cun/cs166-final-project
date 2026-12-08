@@ -118,8 +118,7 @@ export type RankingRow = {
     played: number;
 };
 
-export type PerfectWeek = {
-    from: string;
-    to: string;
-    players: { game: string; username: string; solved: number }[];
+export type AllGamesToday = {
+    date: string;
+    players: string[];
 };

@@ -9,7 +9,7 @@ import {
     type GroupSummary,
 } from "@/lib/api";
 import GameCard, { type GameData } from "@/components/GameCard";
-import PerfectWeekCard from "@/components/PerfectWeekCard";
+import AllGamesCard from "@/components/AllGamesCard";
 import StreakCard from "@/components/StreakCard";
 import StatCard from "@/components/StatCard";
 import Navbar from "@/components/Navbar";
@@ -133,7 +133,7 @@ export default function Dashboard() {
                         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
                             {allLoaded && <StreakCard games={games} />}
                             {scopeQuery && (
-                                <PerfectWeekCard
+                                <AllGamesCard
                                     token={session.token}
                                     query={scopeQuery}
                                     scopeName={boardName}

@@ -12,7 +12,7 @@ urlpatterns = [
     path("me/results/", views.my_results),
 
     path("leaderboard/", views.leaderboard),
-    path("leaderboard/perfect/", views.leaderboard_perfect),
+    path("leaderboard/all-games/", views.leaderboard_all_games),
 
     path("players/", views.players_search),
 

@@ -298,10 +298,10 @@ def leaderboard(request):
                 SELECT p.username,
                        ROUND(AVG(
                            CASE
-                               WHEN g.name = 'Krillion' THEN COALESCE(r.score, 0) * 100.0 / 700
                                WHEN r.completed = FALSE THEN 0
                                WHEN g.name = 'Wordle' THEN (7 - r.score) * 100.0 / 6
                                WHEN g.name = 'Connections' THEN (4 - r.score) * 100.0 / 4
+                               WHEN g.name = 'Krillion' THEN r.score * 100.0 / 700
                            END
                        ), 2) AS points,
                        COUNT(*) AS played
@@ -324,54 +324,42 @@ def leaderboard(request):
 
 
 @api_view(["GET"])
-def leaderboard_perfect(request):
+def leaderboard_all_games(request):
+    """Players who have played every game on ?date= (default today)."""
     if not hasattr(request.user, "account"):
         return Response({"error": "No player linked to this account."}, status=403)
-    today = timezone.localdate()
-    end, error = get_date_param(request, "to", today - timedelta(days=1))
+    day, error = get_date_param(request, "date", timezone.localdate())
     if error:
         return error
-    start, error = get_date_param(request, "from", end - timedelta(days=6))
-    if error:
-        return error
-    if start > end:
-        return Response({"error": "from must be on or before to."}, status=400)
     member_join, scope_params, error = get_scope(request, "p.player_id")
     if error:
         return error
 
     with connection.cursor() as cur:
+        # "for all games, the player has a result that day", written as
+        # "there is no game the player has no result for".
         cur.execute(f"""
-            SELECT g.name, p.username, COUNT(*) AS solved
+            SELECT p.username
             FROM player p
             {member_join}
-            JOIN result r  ON r.player_id = p.player_id AND r.completed
-            JOIN puzzle pz ON pz.puzzle_id = r.puzzle_id
-            JOIN game g    ON g.game_id = pz.game_id
-            WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
-              AND pz.puzzle_date BETWEEN %s AND %s
-              AND NOT EXISTS (
-                  SELECT 1
-                  FROM puzzle pz2
-                  WHERE pz2.game_id = g.game_id
-                    AND pz2.puzzle_date BETWEEN %s AND %s
-                    AND NOT EXISTS (
-                        SELECT 1
-                        FROM result r2
-                        WHERE r2.player_id = p.player_id
-                          AND r2.puzzle_id = pz2.puzzle_id
-                          AND r2.completed))
-            GROUP BY g.name, p.username
-            ORDER BY g.name, p.username
-        """, scope_params + [start, end, start, end])
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM game g
+                WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM result r
+                      JOIN puzzle pz ON pz.puzzle_id = r.puzzle_id
+                      WHERE r.player_id = p.player_id
+                        AND pz.game_id = g.game_id
+                        AND pz.puzzle_date = %s
+                  )
+            )
+            ORDER BY p.username
+        """, scope_params + [day])
         rows = cur.fetchall()
 
-    return Response({
-        "from": start,
-        "to": end,
-        "players": [{"game": game, "username": username, "solved": solved}
-                    for game, username, solved in rows],
-    })
+    return Response({"date": day, "players": [username for (username,) in rows]})
 
 
 @api_view(["GET"])

@@ -44,10 +44,10 @@ FROM (
     SELECT p.username,
            ROUND(AVG(
                CASE
-                   WHEN g.name = 'Krillion' THEN COALESCE(r.score, 0) * 100.0 / 700
                    WHEN r.completed = FALSE THEN 0
                    WHEN g.name = 'Wordle' THEN (7 - r.score) * 100.0 / 6
                    WHEN g.name = 'Connections' THEN (4 - r.score) * 100.0 / 4
+                   WHEN g.name = 'Krillion' THEN r.score * 100.0 / 700
                END
            ), 2) AS points,
            COUNT(*) AS played
@@ -71,10 +71,10 @@ FROM (
     SELECT p.username,
            ROUND(AVG(
                CASE
-                   WHEN g.name = 'Krillion' THEN COALESCE(r.score, 0) * 100.0 / 700
                    WHEN r.completed = FALSE THEN 0
                    WHEN g.name = 'Wordle' THEN (7 - r.score) * 100.0 / 6
                    WHEN g.name = 'Connections' THEN (4 - r.score) * 100.0 / 4
+                   WHEN g.name = 'Krillion' THEN r.score * 100.0 / 700
                END
            ), 2) AS points,
            COUNT(*) AS played
@@ -88,28 +88,24 @@ FROM (
 ) AS t
 ORDER BY rank, t.username;
 
--- Players in a group who solved every puzzle of a game last week
-SELECT g.name, p.username, COUNT(*) AS solved
+-- Players in a group who played every game today
+SELECT p.username
 FROM player p
 JOIN member_of m ON m.player_id = p.player_id AND m.group_id = 1
-JOIN result r  ON r.player_id = p.player_id AND r.completed
-JOIN puzzle pz ON pz.puzzle_id = r.puzzle_id
-JOIN game g    ON g.game_id = pz.game_id
-WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
-  AND pz.puzzle_date BETWEEN CURRENT_DATE - 7 AND CURRENT_DATE - 1
-  AND NOT EXISTS (
-      SELECT 1
-      FROM puzzle pz2
-      WHERE pz2.game_id = g.game_id
-        AND pz2.puzzle_date BETWEEN CURRENT_DATE - 7 AND CURRENT_DATE - 1
-        AND NOT EXISTS (
-            SELECT 1
-            FROM result r2
-            WHERE r2.player_id = p.player_id
-              AND r2.puzzle_id = pz2.puzzle_id
-              AND r2.completed))
-GROUP BY g.name, p.username
-ORDER BY g.name, p.username;
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM game g
+    WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
+      AND NOT EXISTS (
+          SELECT 1
+          FROM result r
+          JOIN puzzle pz ON pz.puzzle_id = r.puzzle_id
+          WHERE r.player_id = p.player_id
+            AND pz.game_id = g.game_id
+            AND pz.puzzle_date = CURRENT_DATE
+      )
+)
+ORDER BY p.username;
 
 -- My friends
 SELECT p.player_id, p.username, f.since

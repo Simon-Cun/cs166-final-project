@@ -15,12 +15,31 @@ The project has three parts:
 - Node.js 20.9 or newer
 - PostgreSQL 16 (local, or a hosted database such as Neon)
 - Google Chrome (for the extension)
+- `make` (already on macOS and Linux) for the shortcuts below
+
+## Quick start
+
+From the project root:
+
+```bash
+make setup
+```
+This creates `backend/.venv`, installs the Python packages, runs `npm install` in `frontend/`, and copies `backend/.env.example` to `backend/.env` if it doesn't exist yet. It uses `python3.12` if installed; to pick another Python, run `make setup PYTHON=/path/to/python3`.
+
+Then fill in `backend/.env` and load the database (step 1 below), and start everything:
+
+```bash
+make dev
+```
+This runs the API on http://localhost:8000 and the website on http://localhost:3000 in one terminal. Press Ctrl+C to stop both.
+
+The steps below explain each part, and how to do it by hand.
 
 ## 1. Database and backend
 
 Run these from `backend/`.
 
-**Python environment**
+**Python environment** (`make setup` does this for you)
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -36,7 +55,7 @@ If your PostgreSQL user can't create databases yet:
 sudo -u postgres psql -c "CREATE ROLE $USER LOGIN CREATEDB PASSWORD 'your-password';"
 ```
 
-**Environment variables**
+**Environment variables** (`make setup` copies the file for you)
 ```bash
 cp .env.example .env
 ```
@@ -80,7 +99,7 @@ python manage.py shell -c "from api.models import Player, Game; print(Player.obj
 ```
 After a fresh load this prints `11 5`.
 
-**Run the API**
+**Run the API** (or `make dev` from the root, which also starts the website)
 ```bash
 python manage.py runserver
 ```
@@ -88,7 +107,7 @@ The API runs at http://localhost:8000.
 
 ## 2. Website
 
-Run these from `frontend/`, with the backend running.
+Run these from `frontend/`, with the backend running. `make setup` and `make dev` do the same thing from the root.
 
 ```bash
 npm install
