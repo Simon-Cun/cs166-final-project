@@ -26,6 +26,8 @@ const GAMES = [
 
 const ALLOWED_HOSTS = new Set(["www.nytimes.com", "krillion.io"]);
 
+const sending = new Set();
+
 
 function canSend(c) {
   return c.status === "pending" || c.status === "error" ||
@@ -177,6 +179,41 @@ async function logout() {
   return { ok: true };
 }
 
+function waitForTabLoad(tabId) {
+  return new Promise((resolve) => {
+    function listener(id, info) {
+      if (id === tabId && info.status === "complete") {
+        chrome.tabs.onUpdated.removeListener(listener);
+        resolve();
+      }
+    }
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+}
+
+async function openSite() {
+  const session = await getSession();
+  const tab = await chrome.tabs.create({ url: `${WEB_URL}/` });
+  if (!session || tab.id === undefined) return { ok: true, signedIn: false };
+
+  await waitForTabLoad(tab.id);
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      world: "MAIN",
+      args: [{ token: session.token, player: session.player }],
+      func: (s) => {
+        localStorage.setItem("session", JSON.stringify(s));
+        window.dispatchEvent(new Event("session-change"));
+      },
+    });
+    return { ok: true, signedIn: true };
+  } catch (err) {
+    console.error("Couldn't sign the website in:", err);
+    return { ok: true, signedIn: false };
+  }
+}
+
 async function handleShare(msg, sender) {
   let host = "";
   try {
@@ -202,7 +239,8 @@ async function handleShare(msg, sender) {
 
   if (isNew && sender.tab && sender.tab.id !== undefined) {
     chrome.action.setBadgeText({ tabId: sender.tab.id, text: "✓" }).catch(() => {});
-    chrome.action.setBadgeBackgroundColor({ tabId: sender.tab.id, color: "#1f5fd1" }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ tabId: sender.tab.id, color: "#ff8466" }).catch(() => {});
+    chrome.action.setBadgeTextColor({ tabId: sender.tab.id, color: "#1a0905" }).catch(() => {});
   }
   submit(capture.id);
   return { ok: true, game: id.game, new: isNew };
@@ -220,6 +258,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     work = login(String(msg.username || ""), String(msg.password || ""));
   } else if (msg.type === "logout") {
     work = logout();
+  } else if (msg.type === "open-site") {
+    work = openSite();
   } else if (msg.type === "retry") {
     work = submit(String(msg.id)).then(() => ({ ok: true }));
   } else {

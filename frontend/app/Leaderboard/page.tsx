@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import Navbar from "@/components/Navbar";
+import { Monogram, RankMedal, Segmented } from "@/components/ui";
 import { getSession, useSession } from "@/lib/auth";
 import { apiGet, daysAgoISO, todayISO, type GroupSummary, type LeaderboardResult } from "@/lib/api";
 
@@ -11,8 +11,8 @@ type Period = "today" | "week" | "all";
 const BOARDS: Board[] = ["Overall", "Wordle", "Krillion", "Connections"];
 const PERIODS: { value: Period; label: string }[] = [
     { value: "today", label: "Today" },
-    { value: "week", label: "Last 7 days" },
-    { value: "all", label: "Overall" },
+    { value: "week", label: "This week" },
+    { value: "all", label: "All time" },
 ];
 const GAMES = ["Wordle", "Krillion", "Connections"] as const;
 
@@ -82,7 +82,7 @@ function buildRows(results: LeaderboardResult[], board: Board, period: Period): 
 
 export default function Leaderboard() {
     const [groups, setGroups] = useState<GroupSummary[] | null>(null);
-    const [groupId, setGroupId] = useState<number | null>(null);
+    const [scope, setScope] = useState<string>("global");
     const [results, setResults] = useState<LeaderboardResult[] | null>(null);
     const [error, setError] = useState("");
     const [board, setBoard] = useState<Board>("Overall");
@@ -97,7 +97,6 @@ export default function Leaderboard() {
             .then((g) => {
                 if (cancelled) return;
                 setGroups(g);
-                setGroupId(g.length > 0 ? g[0].group_id : null);
             })
             .catch((e: Error) => {
                 if (!cancelled) setError(e.message);
@@ -109,9 +108,10 @@ export default function Leaderboard() {
 
     useEffect(() => {
         const session = getSession();
-        if (!session || groupId === null) return;
+        if (!session) return;
         let cancelled = false;
-        apiGet<LeaderboardResult[]>(`/leaderboard/results/?group_id=${groupId}`, session.token)
+        const query = scope === "global" ? "scope=global" : `group_id=${scope.slice("group-".length)}`;
+        apiGet<LeaderboardResult[]>(`/leaderboard/results/?${query}`, session.token)
             .then((r) => {
                 if (!cancelled) setResults(r);
             })
@@ -121,7 +121,7 @@ export default function Leaderboard() {
         return () => {
             cancelled = true;
         };
-    }, [groupId]);
+    }, [scope]);
 
     const rows = useMemo(
         () => (results ? buildRows(results, board, period) : []),
@@ -130,115 +130,102 @@ export default function Leaderboard() {
     const session = useSession();
     const me = session?.player.username;
     const message = session === null ? "You need to log in to see the leaderboard." : error;
+    const scopeName =
+        scope === "global" ? "Everyone" : groups?.find((g) => `group-${g.group_id}` === scope)?.name ?? "Your group";
+    const scopeOptions = [
+        { value: "global", label: "Everyone" },
+        ...(groups ?? []).map((g) => ({ value: `group-${g.group_id}`, label: g.name })),
+    ];
+    function changeScope(next: string) {
+        if (next === scope) return;
+        setResults(null);
+        setError("");
+        setScope(next);
+    }
 
     return (
-        <div className="flex min-h-screen flex-col bg-background">
+        <div className="flex min-h-screen flex-col bg-paper">
             <Navbar showLinks />
-            <div className="flex w-full flex-col items-center gap-6 p-6 text-white">
-                <div className="flex w-full max-w-3xl flex-col gap-4 rounded-xl border-2 border-tileBackground bg-tileBackground/20 p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <h1 className="text-3xl font-bold">Leaderboard</h1>
+            <main className="mx-auto flex w-full max-w-[1280px] flex-col gap-8 px-4 pb-16 pt-12 sm:px-8">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                    <div className="flex flex-col gap-2">
+                        <h1 className="text-display-lg text-[44px] leading-[50px]">Leaderboard</h1>
+                        <p className="text-[17px] text-ink-muted">
+                            {scope === "global" ? "Every player on Daily Puzzle Tracker" : scopeName}
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap gap-3">
+                        <Segmented label="Who" options={scopeOptions} value={scope} onChange={changeScope} />
+                        <Segmented label="Time period" options={PERIODS} value={period} onChange={setPeriod} />
+                    </div>
+                </div>
+                <div className="card flex w-full flex-col gap-0 p-0">
+                    <div className="flex flex-wrap items-start justify-between gap-4 px-8 pb-5 pt-6">
+                        <div className="flex flex-col gap-1">
+                            <h2 className="text-title text-[22px] leading-7">{board === "Overall" ? "All games" : board}</h2>
+                            <p className="flex items-center gap-1.5 text-caption text-[14px] text-ink-muted">
+                                Highest average wins, each game scored out of 100
+                            </p>
+                        </div>
                         <div className="flex flex-wrap gap-3">
-                            {groups && groups.length > 1 && (
-                                <select
-                                    aria-label="Group"
-                                    value={groupId ?? ""}
-                                    onChange={(e) => {
-                                        setResults(null);
-                                        setGroupId(Number(e.target.value));
-                                    }}
-                                    className="rounded-md border border-tileBackground bg-background px-3 py-2 font-semibold"
-                                >
-                                    {groups.map((g) => (
-                                        <option key={g.group_id} value={g.group_id}>
-                                            {g.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            )}
-                            <select
-                                aria-label="Leaderboard"
+                            <Segmented
+                                label="Leaderboard"
+                                options={BOARDS.map((b) => ({ value: b, label: b }))}
                                 value={board}
-                                onChange={(e) => setBoard(e.target.value as Board)}
-                                className="rounded-md border border-tileBackground bg-background px-3 py-2 font-semibold"
-                            >
-                                {BOARDS.map((b) => (
-                                    <option key={b} value={b}>
-                                        {b === "Overall" ? "Overall" : `${b} only`}
-                                    </option>
-                                ))}
-                            </select>
-                            <select
-                                aria-label="Time period"
-                                value={period}
-                                onChange={(e) => setPeriod(e.target.value as Period)}
-                                className="rounded-md border border-tileBackground bg-background px-3 py-2 font-semibold"
-                            >
-                                {PERIODS.map((p) => (
-                                    <option key={p.value} value={p.value}>
-                                        {p.label}
-                                    </option>
-                                ))}
-                            </select>
+                                onChange={setBoard}
+                            />
                         </div>
                     </div>
-
-                    {groups && groups.length === 1 && (
-                        <p className="-mt-2 font-semibold text-brand">{groups[0].name}</p>
-                    )}
-
-                    {message && <p className="text-sm text-red-400">{message}</p>}
-                    {!message && groups && groups.length === 0 && (
-                        <p className="text-white/70">
-                            You&apos;re not in a group yet.{" "}
-                            <Link href="/Social" className="font-semibold text-brand hover:underline">
-                                Create or join one →
-                            </Link>
-                        </p>
-                    )}
-                    {!message && !results && groups?.length !== 0 && <p className="text-white/60">Loading…</p>}
+                    {message && <p className="notice notice-danger mx-8 mb-6">{message}</p>}
+                    {!message && !results && <p className="px-8 pb-6 text-ink-muted">Loading…</p>}
                     {results && rows.length === 0 && (
-                        <p className="text-white/60">No results for this period yet.</p>
+                        <p className="border-t border-line px-8 py-6 text-ink-muted">No results for this period yet.</p>
                     )}
 
                     {rows.length > 0 && (
-                        <table className="w-full table-fixed text-center">
-                            <thead>
-                                <tr className="border-b border-tileBackground text-sm uppercase tracking-wide text-white/70">
-                                    <th className="py-2">Rank</th>
-                                    <th className="py-2">Player</th>
-                                    <th className="py-2">Puzzles</th>
-                                    <th className="py-2">Score</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {rows.map((row) => {
-                                    const isMe = row.username === me;
-                                    return (
-                                        <tr
-                                            key={row.username}
-                                            className={`border-b border-tileBackground/40 ${isMe ? "bg-brand/15" : ""}`}
-                                        >
-                                            <td className="py-2 font-bold">{row.rank}</td>
-                                            <td className={`py-2 ${isMe ? "font-bold text-brand" : ""}`}>
-                                                {row.username}
-                                            </td>
-                                            <td className="py-2 text-white/70">{row.played}</td>
-                                            <td
-                                                className={`py-2 font-bold ${
-                                                    row.rank === 1 ? "text-streak" : "text-white"
+                        <div className="overflow-x-auto">
+                            <table className="w-full">
+                                <thead>
+                                    <tr className="bg-surface-sunken text-label text-[14px] text-ink-muted">
+                                        <th className="w-20 px-8 py-3 text-left font-semibold">#</th>
+                                        <th className="px-3 py-3 text-left font-semibold">Player</th>
+                                        <th className="px-3 py-3 text-right font-semibold">Puzzles</th>
+                                        <th className="px-8 py-3 text-right font-semibold">Score</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {rows.map((row) => {
+                                        const isMe = row.username === me;
+                                        return (
+                                            <tr
+                                                key={row.username}
+                                                className={`border-t border-line transition-colors ${
+                                                    isMe ? "bg-brand-soft" : "hover:bg-surface-sunken"
                                                 }`}
                                             >
-                                                {row.score.toFixed(2)}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
+                                                <td className="px-8 py-3.5">
+                                                    <RankMedal rank={row.rank} />
+                                                </td>
+                                                <td className="px-3 py-3.5">
+                                                    <span className="flex items-center gap-3">
+                                                        <Monogram name={row.username} />
+                                                        <span className="text-[17px]">
+                                                            {row.username}
+                                                            {isMe && <span className="text-ink-muted"> (you)</span>}
+                                                        </span>
+                                                    </span>
+                                                </td>
+                                                <td className="px-3 py-3.5 text-right text-share text-ink-muted">{row.played}</td>
+                                                <td className="px-8 py-3.5 text-right text-score text-[18px]">{row.score.toFixed(2)}</td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
                     )}
                 </div>
-            </div>
+            </main>
         </div>
     );
 }

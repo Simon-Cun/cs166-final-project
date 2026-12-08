@@ -58,30 +58,6 @@ def get_membership(player, group_id):
     return (m.group, m.role) if m else (None, None)
 
 
-def leaderboard_rows(game, day, group_id=None):
-    with connection.cursor() as cur:
-        cur.execute("""
-            SELECT RANK() OVER (
-                       ORDER BY r.completed DESC,
-                                CASE WHEN g.scoring_type THEN -r.score ELSE r.score END
-                   ) AS rank,
-                   p.username, r.score, r.completed
-            FROM result r
-            JOIN puzzle pz USING (puzzle_id)
-            JOIN game g    USING (game_id)
-            JOIN player p  USING (player_id)
-            WHERE g.game_id = %s AND pz.puzzle_date = %s
-              AND (%s::int IS NULL OR EXISTS (
-                    SELECT 1 FROM member_of m
-                    WHERE m.group_id = %s AND m.player_id = r.player_id))
-            ORDER BY rank, p.username
-        """, [game.game_id, day, group_id, group_id])
-        return [
-            {"rank": rank, "username": username, "score": score, "completed": completed}
-            for rank, username, score, completed in cur.fetchall()
-        ]
-
-
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def register(request):
@@ -303,65 +279,17 @@ def my_results(request):
     ])
 
 
-@api_view(["GET"])
-def my_missed(request):
-    if not hasattr(request.user, "account"):
-        return Response({"error": "No player linked to this account."}, status=403)
-    player = request.user.account.player
-
-    end, error = get_date_param(request, "to", timezone.localdate())
-    if error:
-        return error
-    start, error = get_date_param(request, "from", end - timedelta(days=13))
-    if error:
-        return error
-    if start > end:
-        return Response({"error": "from must be on or before to."}, status=400)
-    if (end - start).days > 365:
-        return Response({"error": "Range can be at most one year."}, status=400)
-
-    game_id = None
-    if request.query_params.get("game"):
-        game, error = get_game_or_error(request)
-        if error:
-            return error
-        game_id = game.game_id
-
-    with connection.cursor() as cur:
-        cur.execute("""
-            SELECT d::date
-            FROM generate_series(%s::date, %s::date, '1 day'::interval) AS d
-            WHERE NOT EXISTS (
-                SELECT 1
-                FROM result r JOIN puzzle pz USING (puzzle_id)
-                WHERE r.player_id = %s
-                  AND pz.puzzle_date = d::date
-                  AND (%s::int IS NULL OR pz.game_id = %s)
-            )
-            ORDER BY 1
-        """, [start, end, player.player_id, game_id, game_id])
-        days = [row[0] for row in cur.fetchall()]
-
-    return Response({"from": start, "to": end, "missed": days})
-
-
-@api_view(["GET"])
-def leaderboard(request):
-    game, error = get_game_or_error(request)
-    if error:
-        return error
-    day, error = get_date_param(request, "date", timezone.localdate())
-    if error:
-        return error
-
-    puzzle = Puzzle.objects.filter(game=game, puzzle_date=day).first()
-    return Response({
-        "game": game.name,
-        "date": day,
-        "puzzle_number": puzzle.puzzle_number if puzzle else None,
-        "higher_is_better": game.scoring_type,
-        "entries": leaderboard_rows(game, day),
-    })
+def get_scope(request, player_col):
+    if request.query_params.get("scope") == "global":
+        return "", [], None
+    try:
+        group_id = int(request.query_params.get("group_id", ""))
+    except ValueError:
+        return None, None, Response({"error": "Add ?group_id=<id> or ?scope=global to the URL."}, status=400)
+    group, _ = get_membership(request.user.account.player, group_id)
+    if group is None:
+        return None, None, Response({"error": "Group not found."}, status=404)
+    return f"JOIN member_of m ON m.player_id = {player_col} AND m.group_id = %s", [group.group_id], None
 
 
 @api_view(["GET"])
@@ -369,30 +297,129 @@ def leaderboard_results(request):
     """Every logged result by members of one of my groups, so the frontend can rank them itself."""
     if not hasattr(request.user, "account"):
         return Response({"error": "No player linked to this account."}, status=403)
-    try:
-        group_id = int(request.query_params.get("group_id", ""))
-    except ValueError:
-        return Response({"error": "Add ?group_id=<id> to the URL."}, status=400)
-    group, _ = get_membership(request.user.account.player, group_id)
-    if group is None:
-        return Response({"error": "Group not found."}, status=404)
+
+    member_join, params, error = get_scope(request, "r.player_id")
+    if error:
+        return error
 
     with connection.cursor() as cur:
-        cur.execute("""
+        cur.execute(f"""
             SELECT p.username, g.name, pz.puzzle_date, r.completed, r.score
             FROM result r
             JOIN puzzle pz   USING (puzzle_id)
             JOIN game g      USING (game_id)
             JOIN player p    USING (player_id)
-            JOIN member_of m ON m.player_id = r.player_id AND m.group_id = %s
+            {member_join}
             WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
             ORDER BY pz.puzzle_date, p.username
-        """, [group.group_id])
+        """, params)
         return Response([
             {"username": username, "game": game, "puzzle_date": puzzle_date,
              "completed": completed, "score": score}
             for username, game, puzzle_date, completed, score in cur.fetchall()
         ])
+
+
+@api_view(["GET"])
+def leaderboard_ranking(request):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    game, error = get_game_or_error(request)
+    if error:
+        return error
+    end, error = get_date_param(request, "to", timezone.localdate())
+    if error:
+        return error
+    start, error = get_date_param(request, "from", date.min)
+    if error:
+        return error
+    member_join, scope_params, error = get_scope(request, "r.player_id")
+    if error:
+        return error
+
+    with connection.cursor() as cur:
+        cur.execute(f"""
+            WITH per_player AS (
+                SELECT p.username,
+                       AVG(r.score) FILTER (WHERE r.completed) AS avg_score,
+                       COUNT(*) FILTER (WHERE r.completed)     AS solved,
+                       COUNT(*)                                AS played
+                FROM result r
+                JOIN puzzle pz USING (puzzle_id)
+                JOIN player p  USING (player_id)
+                {member_join}
+                WHERE pz.game_id = %s AND pz.puzzle_date BETWEEN %s AND %s
+                GROUP BY p.username
+            )
+            SELECT CASE WHEN pp.avg_score IS NULL THEN NULL
+                        ELSE RANK() OVER (ORDER BY pp.avg_score IS NULL,
+                                                   CASE WHEN g.scoring_type THEN -pp.avg_score
+                                                        ELSE pp.avg_score END)
+                   END AS rank,
+                   pp.username, pp.avg_score, pp.solved, pp.played
+            FROM per_player pp
+            JOIN game g ON g.game_id = %s
+            ORDER BY pp.avg_score IS NULL,
+                     CASE WHEN g.scoring_type THEN -pp.avg_score ELSE pp.avg_score END,
+                     pp.username
+        """, scope_params + [game.game_id, start, end, game.game_id])
+        return Response([
+            {"rank": rank, "username": username,
+             "score": float(score) if score is not None else None,
+             "solved": solved, "played": played}
+            for rank, username, score, solved, played in cur.fetchall()
+        ])
+
+
+@api_view(["GET"])
+def leaderboard_perfect(request):
+    if not hasattr(request.user, "account"):
+        return Response({"error": "No player linked to this account."}, status=403)
+    today = timezone.localdate()
+    end, error = get_date_param(request, "to", today - timedelta(days=1))
+    if error:
+        return error
+    start, error = get_date_param(request, "from", end - timedelta(days=6))
+    if error:
+        return error
+    if start > end:
+        return Response({"error": "from must be on or before to."}, status=400)
+    member_join, scope_params, error = get_scope(request, "p.player_id")
+    if error:
+        return error
+
+    with connection.cursor() as cur:
+        cur.execute(f"""
+            SELECT g.name, p.username, COUNT(*) AS solved
+            FROM player p
+            {member_join}
+            JOIN result r  ON r.player_id = p.player_id AND r.completed
+            JOIN puzzle pz ON pz.puzzle_id = r.puzzle_id
+            JOIN game g    ON g.game_id = pz.game_id
+            WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
+              AND pz.puzzle_date BETWEEN %s AND %s
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM puzzle pz2
+                  WHERE pz2.game_id = g.game_id
+                    AND pz2.puzzle_date BETWEEN %s AND %s
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM result r2
+                        WHERE r2.player_id = p.player_id
+                          AND r2.puzzle_id = pz2.puzzle_id
+                          AND r2.completed))
+            GROUP BY g.name, p.username
+            ORDER BY g.name, p.username
+        """, scope_params + [start, end, start, end])
+        rows = cur.fetchall()
+
+    return Response({
+        "from": start,
+        "to": end,
+        "players": [{"game": game, "username": username, "solved": solved}
+                    for game, username, solved in rows],
+    })
 
 
 @api_view(["GET"])
@@ -417,19 +444,20 @@ def groups(request):
     player = request.user.account.player
 
     if request.method == "GET":
-        memberships = (MemberOf.objects
-                       .filter(player=player)
-                       .select_related("group")
-                       .order_by("group__name"))
-        return Response([
-            {
-                "group_id": m.group.group_id,
-                "name": m.group.name,
-                "role": m.role,
-                "member_count": MemberOf.objects.filter(group=m.group).count(),
-            }
-            for m in memberships
-        ])
+        with connection.cursor() as cur:
+            cur.execute("""
+                SELECT g.group_id, g.name, m.role,
+                       (SELECT COUNT(*) FROM member_of m2
+                        WHERE m2.group_id = g.group_id) AS member_count
+                FROM member_of m
+                JOIN player_group g ON g.group_id = m.group_id
+                WHERE m.player_id = %s
+                ORDER BY g.name
+            """, [player.player_id])
+            return Response([
+                {"group_id": group_id, "name": name, "role": role, "member_count": member_count}
+                for group_id, name, role, member_count in cur.fetchall()
+            ])
 
     # POST: create a group, with me as admin
     name = (request.data.get("name") or "").strip()
@@ -454,13 +482,44 @@ def groups(request):
     }, status=201)
 
 
-@api_view(["GET"])
+@api_view(["GET", "PATCH", "DELETE"])
 def group_detail(request, group_id):
     if not hasattr(request.user, "account"):
         return Response({"error": "No player linked to this account."}, status=403)
     group, my_role = get_membership(request.user.account.player, group_id)
     if group is None:
         return Response({"error": "Group not found."}, status=404)
+
+    if request.method == "PATCH":
+        if my_role != "admin":
+            return Response({"error": "Only the group admin can rename the group."}, status=403)
+        name = (request.data.get("name") or "").strip()
+        if not name:
+            return Response({"error": "Group name is required."}, status=400)
+        if name == group.name:
+            return Response({"group_id": group.group_id, "name": group.name})
+        if PlayerGroup.objects.filter(name=name).exclude(group_id=group.group_id).exists():
+            return Response({"error": "Group name already taken."}, status=409)
+        try:
+            with connection.cursor() as cur:
+                cur.execute("UPDATE player_group SET name = %s WHERE group_id = %s", [name, group.group_id])
+        except IntegrityError:
+            return Response({"error": "Group name already taken."}, status=409)
+        return Response({"group_id": group.group_id, "name": name})
+
+    if request.method == "DELETE":
+        if my_role != "admin":
+            return Response({"error": "Only the group admin can delete the group."}, status=403)
+        try:
+            with transaction.atomic(), connection.cursor() as cur:
+                cur.execute("DELETE FROM features WHERE group_id = %s", [group.group_id])
+                cur.execute("DELETE FROM member_of WHERE group_id = %s AND player_id = %s",
+                            [group.group_id, request.user.account.player.player_id])
+                cur.execute("DELETE FROM player_group WHERE group_id = %s", [group.group_id])
+        except IntegrityError:
+            return Response({"error": "This group still has members. Remove them before deleting the group."},
+                            status=409)
+        return Response(status=204)
 
     members = (MemberOf.objects
                .filter(group=group)
@@ -510,31 +569,24 @@ def group_add_member(request, group_id):
                      "username": new_player.username, "role": "member"}, status=201)
 
 
-@api_view(["GET"])
-def group_leaderboard(request, group_id):
+@api_view(["DELETE"])
+def group_remove_member(request, group_id, player_id):
     if not hasattr(request.user, "account"):
         return Response({"error": "No player linked to this account."}, status=403)
-    group, _ = get_membership(request.user.account.player, group_id)
+    me = request.user.account.player
+    group, my_role = get_membership(me, group_id)
     if group is None:
         return Response({"error": "Group not found."}, status=404)
+    if my_role != "admin":
+        return Response({"error": "Only the group admin can remove members."}, status=403)
+    if player_id == me.player_id:
+        return Response({"error": "You can't remove yourself. Delete the group instead."}, status=400)
 
-    game, error = get_game_or_error(request)
-    if error:
-        return error
-    day, error = get_date_param(request, "date", timezone.localdate())
-    if error:
-        return error
-
-    puzzle = Puzzle.objects.filter(game=game, puzzle_date=day).first()
-    return Response({
-        "group_id": group.group_id,
-        "group": group.name,
-        "game": game.name,
-        "date": day,
-        "puzzle_number": puzzle.puzzle_number if puzzle else None,
-        "higher_is_better": game.scoring_type,
-        "entries": leaderboard_rows(game, day, group_id=group.group_id),
-    })
+    with connection.cursor() as cur:
+        cur.execute("DELETE FROM member_of WHERE group_id = %s AND player_id = %s", [group.group_id, player_id])
+        if cur.rowcount == 0:
+            return Response({"error": "That player isn't in this group."}, status=404)
+    return Response(status=204)
 
 
 @api_view(["GET"])

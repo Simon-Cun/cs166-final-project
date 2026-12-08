@@ -18,8 +18,11 @@ function renderAccount(session) {
       out.disabled = true;
       await chrome.runtime.sendMessage({ type: "logout" });
     });
+    const name = session.player.username;
     accountEl.append(el("div", { className: "row" },
-      el("span", {}, "Signed in as ", el("strong", { textContent: session.player.username })),
+      el("div", { className: "who" },
+        el("span", { className: "mono-square", textContent: name.charAt(0).toUpperCase() }),
+        el("span", {}, el("span", { className: "label", textContent: "Signed in as" }), el("strong", { textContent: name }))),
       out));
     return;
   }
@@ -29,7 +32,8 @@ function renderAccount(session) {
   const submit = el("button", { type: "submit", textContent: "Sign in" });
   const error = el("div", { className: "err" });
   const form = el("form", {},
-    el("div", { className: "muted", textContent: "Sign in to save shares to your account." }),
+    el("h2", { className: "form-title", textContent: "Sign in" }),
+    el("p", { className: "muted", textContent: "Sign in to save shares to your account." }),
     username, password, submit, error);
 
   form.addEventListener("submit", async (e) => {
@@ -56,21 +60,25 @@ function renderAccount(session) {
 }
 
 
+function pill(text) {
+  return el("span", { className: "pill", textContent: text });
+}
+
 function statusLine(c, signedIn) {
   const line = el("div", { className: "status" });
   const who = c.username ? ` (${c.username})` : "";
   switch (c.status) {
     case "submitted":
       line.classList.add("ok");
-      line.append(`Saved to your account${who}`);
+      line.append(pill(`Saved to your account${who}`));
       break;
     case "already":
       line.classList.add("ok");
-      line.append(`Already logged${who}`);
+      line.append(pill(`Already logged${who}`));
       break;
     case "sending":
       line.classList.add("pending");
-      line.append("Sending…");
+      line.append(pill("Sending…"));
       break;
     case "error": {
       line.classList.add("error");
@@ -79,12 +87,12 @@ function statusLine(c, signedIn) {
         retry.disabled = true;
         chrome.runtime.sendMessage({ type: "retry", id: c.id });
       });
-      line.append(el("span", { textContent: c.error || "Couldn't save." }), retry);
+      line.append(pill(c.error || "Couldn't save."), retry);
       break;
     }
     default:
       line.classList.add("pending");
-      line.append(signedIn ? "Waiting to send…" : "Not sent. Sign in to save it.");
+      line.append(pill(signedIn ? "Waiting to send…" : "Not sent. Sign in to save it."));
   }
   return line;
 }
@@ -92,7 +100,8 @@ function statusLine(c, signedIn) {
 function renderCaptures(captures, signedIn) {
   list.replaceChildren();
   if (!captures.length) {
-    list.append(el("p", { className: "muted", textContent: "Nothing yet. Click Share in Wordle, Connections or Krillion." }));
+    list.append(el("div", { className: "empty" },
+      el("p", { className: "muted", textContent: "Nothing yet. Click Share in Wordle, Connections or Krillion." })));
     return;
   }
   for (const c of captures) {
@@ -101,9 +110,12 @@ function renderCaptures(captures, signedIn) {
       await navigator.clipboard.writeText(c.text);
       copy.textContent = "Copied";
     });
+    const when = new Date(c.capturedAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const time = el("span", { className: "time", textContent: when });
+    if (c.incognito) time.append(el("span", { className: "tag", textContent: "Incognito" }));
     const label = el("span", {},
-      el("strong", { textContent: `${c.game} #${c.puzzle}` }),
-      `${new Date(c.capturedAt).toLocaleString()}${c.incognito ? " · Incognito" : ""}`);
+      el("span", { className: "game" }, c.game, el("span", { className: "puzzle", textContent: `#${c.puzzle}` })),
+      time);
 
     list.append(el("div", { className: "capture" },
       el("div", { className: "meta" }, label, copy),
@@ -137,3 +149,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 document.getElementById("clear").addEventListener("click", () => chrome.storage.local.remove("captures"));
+
+document.getElementById("open-site").addEventListener("click", () => {
+  chrome.runtime.sendMessage({ type: "open-site" });
+});

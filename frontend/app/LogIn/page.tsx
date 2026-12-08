@@ -2,7 +2,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import Navbar from "@/components/Navbar";
+import AuthShell, { Field } from "@/components/AuthShell";
 import { saveSession, useSession } from "@/lib/auth";
 
 
@@ -52,62 +52,50 @@ export default function LogIn() {
     }
 
     return (
-        <div className="flex min-h-screen flex-col bg-background">
-            <Navbar />
-            <div className="flex flex-1 items-center justify-center p-6">
-            <form
-            onSubmit={handleSubmit}
-            className="w-full max-w-sm space-y-4 rounded-xl bg-tileBackground/20 p-8 shadow-lg"
-            >
-                <h1 className="text-2xl font-bold text-white">Log into your account</h1>
-
-                <div className="space-y-1">
-                    <label htmlFor="username" className="text-sm text-white/80">Username</label>
-                    <input
-                        id="username"
-                        type="text"
-                        autoComplete="username"
-                        required
-                        value={username}
-                        onChange={(e) => { setUsername(e.target.value); setError(""); }}
-                        className="w-full rounded-md border border-white/20 bg-white/5 px-3 py-2 text-white placeholder-white/40 outline-none focus:border-brand"
-                    />
+        <AuthShell
+            title="Welcome back."
+            subtitle="Log in to see today's puzzles, your streaks and how your group is doing."
+        >
+            <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+                <div className="flex flex-col gap-1">
+                    <h2 className="text-heading">Log in</h2>
+                    <p className="text-caption text-[13px] text-ink-muted">Use the username you signed up with.</p>
                 </div>
 
-                <div className="space-y-1">
-                    <label htmlFor="password" className="text-sm text-white/80">Password</label>
-                    <input
-                        id="password"
-                        type="password"
-                        autoComplete="current-password"
-                        required
-                        value={password}
-                        onChange={(e) => { setPassword(e.target.value); setError(""); }}
-                        className="w-full rounded-md border border-white/20 bg-white/5 px-3 py-2 text-white placeholder-white/40 outline-none focus:border-brand"
-                    />
-                </div>
+                <Field
+                    id="username"
+                    label="Username"
+                    type="text"
+                    autoComplete="username"
+                    required
+                    value={username}
+                    onChange={(e) => { setUsername(e.target.value); setError(""); }}
+                />
 
-                {error && <p className="text-sm text-red-400">{error}</p>}
+                <Field
+                    id="password"
+                    label="Password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(e) => { setPassword(e.target.value); setError(""); }}
+                />
 
-                <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full rounded-md bg-brand py-2 font-semibold text-white disabled:opacity-50"
-                >
-                    {loading ? "Logging in..." : "Log In"}
+                {error && <p className="notice notice-danger">{error}</p>}
+
+                <button type="submit" disabled={loading} className="btn btn-primary w-full py-3 text-[15px]">
+                    {loading ? "Logging in…" : "Log in"}
                 </button>
 
-                <p className="text-center text-sm text-white/70">
+                <p className="border-t border-line pt-5 text-center text-[14px] text-ink-muted">
                     Don&apos;t have an account?{" "}
-                    <Link href="/SignUp" className="font-semibold text-brand hover:underline">
+                    <Link href="/SignUp" className="link">
                         Sign up
                     </Link>
                 </p>
-
             </form>
-
-            </div>
-        </div>
+        </AuthShell>
     );
 
 }

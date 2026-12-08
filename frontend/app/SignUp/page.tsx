@@ -2,7 +2,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import Navbar from "@/components/Navbar";
+import AuthShell, { Field } from "@/components/AuthShell";
 import { saveSession, useSession } from "@/lib/auth";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -57,88 +57,74 @@ export default function SignUp() {
     }
 
     return (
-        <div className="flex min-h-screen flex-col bg-background">
-            <Navbar />
-            <div className="flex flex-1 items-center justify-center p-6">
-            <form
-                onSubmit={handleSubmit}
-                className="w-full max-w-sm space-y-4 rounded-xl bg-tileBackground/20 p-8 shadow-lg"
-            >
-                <h1 className="text-2xl font-bold text-white">Create an account</h1>
-
-                <div className="space-y-1">
-                    <label htmlFor="username" className="text-sm text-white/80">Username</label>
-                    <input
-                        id="username"
-                        type="text"
-                        autoComplete="username"
-                        required
-                        value={username}
-                        onChange={(e) => { setUsername(e.target.value); setError(""); }}
-                        className="w-full rounded-md border border-white/20 bg-white/5 px-3 py-2 text-white placeholder-white/40 outline-none focus:border-brand"
-                    />
+        <AuthShell
+            title="Every daily puzzle, one scoreboard."
+            subtitle="Make an account to keep your streaks, see your history and compare with friends."
+        >
+            <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+                <div className="flex flex-col gap-1">
+                    <h2 className="text-heading">Create an account</h2>
+                    <p className="text-caption text-[13px] text-ink-muted">Your username is what friends will see.</p>
                 </div>
 
-                <div className="space-y-1">
-                    <label htmlFor="email" className="text-sm text-white/80">Email</label>
-                    <input
-                        id="email"
-                        type="email"
-                        autoComplete="email"
-                        required
-                        value={email}
-                        onChange={(e) => { setEmail(e.target.value); setError(""); }}
-                        className="w-full rounded-md border border-white/20 bg-white/5 px-3 py-2 text-white placeholder-white/40 outline-none focus:border-brand"
-                    />
-                </div>
+                <Field
+                    id="username"
+                    label="Username"
+                    type="text"
+                    autoComplete="username"
+                    required
+                    value={username}
+                    onChange={(e) => { setUsername(e.target.value); setError(""); }}
+                />
 
-                <div className="space-y-1">
-                    <label htmlFor="password" className="text-sm text-white/80">Password</label>
-                    <input
-                        id="password"
-                        type="password"
-                        autoComplete="new-password"
-                        required
-                        value={password}
-                        onChange={(e) => { setPassword(e.target.value); setError(""); }}
-                        className="w-full rounded-md border border-white/20 bg-white/5 px-3 py-2 text-white placeholder-white/40 outline-none focus:border-brand"
-                    />
-                </div>
+                <Field
+                    id="email"
+                    label="Email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => { setEmail(e.target.value); setError(""); }}
+                />
 
-                <div className="space-y-1">
-                    <label htmlFor="confirmPassword" className="text-sm text-white/80">Confirm Password</label>
-                    <input
-                        id="confirmPassword"
-                        type="password"
-                        autoComplete="new-password"
-                        required
-                        value={confirmPassword}
-                        onChange={(e) => { setConfirmPassword(e.target.value); setError(""); }}
-                        className="w-full rounded-md border border-white/20 bg-white/5 px-3 py-2 text-white placeholder-white/40 outline-none focus:border-brand"
-                    />
-                    {passwordsMismatch && (
-                        <p className="text-sm text-red-400">Passwords do not match.</p>
-                    )}
-                </div>
+                <Field
+                    id="password"
+                    label="Password"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    value={password}
+                    onChange={(e) => { setPassword(e.target.value); setError(""); }}
+                />
 
-                {error && <p className="text-sm text-red-400">{error}</p>}
+                <Field
+                    id="confirmPassword"
+                    label="Confirm password"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => { setConfirmPassword(e.target.value); setError(""); }}
+                    hint={passwordsMismatch && <p className="text-caption text-danger-ink">Passwords do not match.</p>}
+                />
+
+                {error && <p className="notice notice-danger">{error}</p>}
 
                 <button
                     type="submit"
                     disabled={loading || passwordsMismatch}
-                    className="w-full rounded-md bg-brand py-2 font-semibold text-white disabled:opacity-50"
+                    className="btn btn-primary w-full py-3 text-[15px]"
                 >
-                    {loading ? "Signing up..." : "Sign Up"}
+                    {loading ? "Signing up…" : "Sign up"}
                 </button>
 
-                <p className="text-center text-sm text-white/70">
+                <p className="border-t border-line pt-5 text-center text-[14px] text-ink-muted">
                     Already have an account?{" "}
-                    <Link href="/LogIn" className="font-semibold text-brand hover:underline">
+                    <Link href="/LogIn" className="link">
                         Log in
                     </Link>
                 </p>
             </form>
-            </div>
-        </div>
+        </AuthShell>
     );
 }

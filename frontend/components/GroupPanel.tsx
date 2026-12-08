@@ -1,6 +1,6 @@
 'use client';
 import { useState, type FormEvent } from "react";
-import { apiPost, type Friend, type GroupDetail } from "@/lib/api";
+import { apiDelete, apiPatch, apiPost, type Friend, type GroupDetail } from "@/lib/api";
 
 type GroupPanelProps = {
     token: string;
@@ -9,29 +9,27 @@ type GroupPanelProps = {
     onChange: () => void;
 };
 
-const PANEL = "flex w-full flex-col gap-5 rounded-xl border-2 border-tileBackground bg-tileBackground/20 p-5 text-white";
-const FIELD = "rounded-md border border-tileBackground bg-background px-3 py-2 text-white placeholder:text-white/40";
-const PRIMARY_BTN =
-    "rounded-md bg-brand px-3 py-2 text-sm font-semibold text-background transition-opacity hover:opacity-90 disabled:opacity-50";
+const PANEL = "card flex w-full flex-col gap-6";
+const FIELD = "field";
+const PRIMARY_BTN = "btn btn-primary";
 
 
 export default function GroupPanel({ token, groups, friends, onChange }: GroupPanelProps) {
     return (
         <section className={PANEL}>
-            <h2 className="text-2xl font-bold">{groups.length > 1 ? "Your Groups" : "Your Group"}</h2>
-            {groups.length === 0 ? (
-                <CreateGroupForm token={token} onCreated={onChange} />
-            ) : (
-                groups.map((g) => (
-                    <GroupSection key={g.group_id} token={token} group={g} friends={friends} onChange={onChange} />
-                ))
-            )}
+            <h2 className="text-heading">{groups.length > 1 ? "Your groups" : "Your group"}</h2>
+            {groups.map((g) => (
+                <div key={g.group_id} className="border-b border-line pb-6">
+                    <GroupSection token={token} group={g} friends={friends} onChange={onChange} />
+                </div>
+            ))}
+            <CreateGroupForm token={token} onCreated={onChange} hasGroups={groups.length > 0} />
         </section>
     );
 }
 
 
-function CreateGroupForm({ token, onCreated }: { token: string; onCreated: () => void }) {
+function CreateGroupForm({ token, onCreated, hasGroups }: { token: string; onCreated: () => void; hasGroups: boolean }) {
     const [name, setName] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
@@ -55,7 +53,11 @@ function CreateGroupForm({ token, onCreated }: { token: string; onCreated: () =>
 
     return (
         <div className="flex flex-col gap-2">
-            <p className="text-white/70">You&apos;re not in a group yet. Create one and add your friends.</p>
+            {hasGroups ? (
+                <h3 className="text-label text-ink-muted">Create another group</h3>
+            ) : (
+                <p className="text-ink-muted">You&apos;re not in a group yet. Create one and add your friends.</p>
+            )}
             <form onSubmit={handleSubmit} className="flex gap-2">
                 <input
                     aria-label="Group name"
@@ -68,7 +70,7 @@ function CreateGroupForm({ token, onCreated }: { token: string; onCreated: () =>
                     {busy ? "Creating…" : "Create group"}
                 </button>
             </form>
-            {error && <p className="text-sm text-red-400">{error}</p>}
+            {error && <p className="notice notice-danger">{error}</p>}
         </div>
     );
 }
@@ -85,6 +87,35 @@ function GroupSection({ token, group, friends, onChange }: GroupSectionProps) {
     const [selected, setSelected] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
+    const [editing, setEditing] = useState(false);
+    const [confirmingDelete, setConfirmingDelete] = useState(false);
+    const [confirmingRemove, setConfirmingRemove] = useState<number | null>(null);
+
+    async function handleRemove(playerId: number) {
+        setBusy(true);
+        setError("");
+        try {
+            await apiDelete(`/groups/${group.group_id}/members/${playerId}/`, token);
+            setConfirmingRemove(null);
+            onChange();
+        } catch (err) {
+            setError((err as Error).message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleDelete() {
+        setBusy(true);
+        setError("");
+        try {
+            await apiDelete(`/groups/${group.group_id}/`, token);
+            onChange();
+        } catch (err) {
+            setError((err as Error).message);
+            setBusy(false);
+        }
+    }
 
     const memberIds = new Set(group.members.map((m) => m.player_id));
     const addable = friends.filter((f) => !memberIds.has(f.player_id));
@@ -108,31 +139,92 @@ function GroupSection({ token, group, friends, onChange }: GroupSectionProps) {
 
     return (
         <div className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between">
-                <h3 className="text-lg font-semibold text-brand">{group.name}</h3>
-                <span className="text-sm text-white/50">{group.members.length} members</span>
-            </div>
-
-            <ul className="divide-y divide-white/10">
-                {group.members.map((m) => (
-                    <li key={m.player_id} className="flex items-center justify-between py-2">
-                        <span>{m.username}</span>
-                        <span
-                            className={`rounded-full px-3 py-0.5 text-xs font-semibold uppercase ${
-                                m.role === "admin" ? "bg-brand/20 text-brand" : "bg-white/10 text-white/70"
-                            }`}
-                        >
-                            {m.role}
+            {isAdmin && editing ? (
+                <RenameForm token={token} group={group} onDone={() => setEditing(false)} onChange={onChange} />
+            ) : (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-baseline gap-3">
+                        <h3 className="text-title text-brand-ink">{group.name}</h3>
+                        <span className="text-caption text-ink-muted">
+                            {group.members.length} {group.members.length === 1 ? "member" : "members"}
                         </span>
+                    </div>
+                    {isAdmin && !confirmingDelete && (
+                        <div className="flex gap-2">
+                            <button type="button" className="btn btn-ghost" onClick={() => setEditing(true)}>
+                                Rename
+                            </button>
+                            <button type="button" className="btn btn-ghost text-danger-ink" onClick={() => setConfirmingDelete(true)}>
+                                Delete
+                            </button>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {confirmingDelete && (
+                <div className="flex flex-col gap-3 bg-danger-soft px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-[14px] text-danger-ink">
+                            Delete <strong>{group.name}</strong>? This can&apos;t be undone.
+                        </p>
+                        <div className="flex gap-2">
+                            <button
+                                type="button"
+                                className="btn btn-secondary"
+                                disabled={busy}
+                                onClick={() => {
+                                    setConfirmingDelete(false);
+                                    setError("");
+                                }}
+                            >
+                                Cancel
+                            </button>
+                            <button type="button" className="btn btn-danger" disabled={busy} onClick={handleDelete}>
+                                {busy ? "Deleting…" : "Delete group"}
+                            </button>
+                        </div>
+                    </div>
+                    {error && <p className="text-[14px] font-semibold text-danger-ink">{error}</p>}
+                </div>
+            )}
+
+            <ul className="rows">
+                {group.members.map((m) => (
+                    <li key={m.player_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                        <span className="font-semibold">{m.username}</span>
+                        {confirmingRemove === m.player_id ? (
+                            <span className="flex items-center gap-2">
+                                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setConfirmingRemove(null)}>
+                                    Cancel
+                                </button>
+                                <button type="button" className="btn btn-danger" disabled={busy} onClick={() => handleRemove(m.player_id)}>
+                                    {busy ? "Removing…" : "Remove"}
+                                </button>
+                            </span>
+                        ) : (
+                            <span className="flex items-center gap-2">
+                                {isAdmin && m.role !== "admin" && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-ghost px-2 py-1 text-danger-ink"
+                                        onClick={() => setConfirmingRemove(m.player_id)}
+                                    >
+                                        Remove
+                                    </button>
+                                )}
+                                <span className={`badge ${m.role === "admin" ? "badge-brand" : ""}`}>{m.role}</span>
+                            </span>
+                        )}
                     </li>
                 ))}
             </ul>
 
             {isAdmin && (
                 <div className="flex flex-col gap-2">
-                    <h4 className="text-sm font-semibold uppercase tracking-wide text-white/70">Add a member</h4>
+                    <h4 className="text-label text-ink-muted">Add a member</h4>
                     {addable.length === 0 ? (
-                        <p className="text-sm text-white/60">
+                        <p className="text-caption text-ink-muted">
                             {friends.length === 0
                                 ? "Add some friends first. Only friends can be added to your group."
                                 : "All your friends are already in this group."}
@@ -143,7 +235,7 @@ function GroupSection({ token, group, friends, onChange }: GroupSectionProps) {
                                 aria-label={`Friend to add to ${group.name}`}
                                 value={selected}
                                 onChange={(e) => setSelected(e.target.value)}
-                                className={`flex-1 ${FIELD}`}
+                                className={`min-w-0 flex-1 ${FIELD} ${selected ? "" : "text-ink-muted"}`}
                             >
                                 <option value="">Choose a friend…</option>
                                 {addable.map((f) => (
@@ -157,9 +249,64 @@ function GroupSection({ token, group, friends, onChange }: GroupSectionProps) {
                             </button>
                         </form>
                     )}
-                    {error && <p className="text-sm text-red-400">{error}</p>}
+                    {error && !confirmingDelete && <p className="notice notice-danger">{error}</p>}
                 </div>
             )}
         </div>
+    );
+}
+
+
+function RenameForm({
+    token,
+    group,
+    onDone,
+    onChange,
+}: {
+    token: string;
+    group: GroupDetail;
+    onDone: () => void;
+    onChange: () => void;
+}) {
+    const [name, setName] = useState(group.name);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+
+    async function handleSubmit(e: FormEvent) {
+        e.preventDefault();
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        if (trimmed === group.name) return onDone();
+        setBusy(true);
+        setError("");
+        try {
+            await apiPatch(`/groups/${group.group_id}/`, token, { name: trimmed });
+            onDone();
+            onChange();
+        } catch (err) {
+            setError((err as Error).message);
+            setBusy(false);
+        }
+    }
+
+    return (
+        <form onSubmit={handleSubmit} className="flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
+                <input
+                    aria-label="New group name"
+                    autoFocus
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className={`min-w-0 flex-1 ${FIELD}`}
+                />
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={onDone}>
+                    Cancel
+                </button>
+                <button type="submit" className={PRIMARY_BTN} disabled={busy || !name.trim()}>
+                    {busy ? "Saving…" : "Save"}
+                </button>
+            </div>
+            {error && <p className="notice notice-danger">{error}</p>}
+        </form>
     );
 }

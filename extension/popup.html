@@ -3,110 +3,132 @@
 <head>
   <meta charset="utf-8">
   <title>Daily Puzzle Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..750&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      --background: #050a14;
-      --tile: #1f5fd1;
-      --tile-20: rgb(31 95 209 / 0.2);
-      --tile-30: rgb(31 95 209 / 0.3);
+      --paper: #050a14;
+      --surface: #0b1424;
+      --surface-sunken: #121e33;
+      --line: #1d2b44;
+      --line-strong: #56698a;
+      --ink: #e6edf7;
+      --ink-muted: #8fa0ba;
       --brand: #2fd4dc;
-      --streak: #e2583a;
-      --error: #f87171; /* tailwind red-400 */
-      --white-80: rgb(255 255 255 / 0.8);
-      --white-70: rgb(255 255 255 / 0.7);
-      --white-60: rgb(255 255 255 / 0.6);
-      --white-20: rgb(255 255 255 / 0.2);
-      --white-5: rgb(255 255 255 / 0.05);
+      --on-brand: #031318;
+      --brand-ink: #5ee1e7;
+      --brand-soft: #0b2a36;
+      --streak: #ff8466;
+      --success-ink: #5fe0a2;
+      --success-soft: #0c2a22;
+      --danger-ink: #ff7d93;
+      --danger-soft: #33121c;
+
+      --font-display: "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif;
+      --font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
     }
     * { box-sizing: border-box; }
     body {
-      width: 360px; margin: 0;
-      font: 14px/1.45 "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      width: 380px; margin: 0;
+      font: 14px/20px var(--font-sans);
       -webkit-font-smoothing: antialiased;
-      background: var(--background); color: #fff;
+      background: var(--paper); color: var(--ink);
     }
     button { font: inherit; cursor: pointer; }
-    button:disabled { opacity: 0.5; cursor: default; }
-
+    :focus, :focus-visible { outline: none; }
+    button {
+      border: 1px solid transparent; padding: 6px 12px;
+      font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: 0.01em;
+      transition: background-color 120ms, color 120ms, border-color 120ms, filter 120ms;
+    }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button:disabled { background: var(--surface-sunken); color: var(--ink-muted); border-color: transparent; cursor: default; }
+    button[type="submit"] { width: 100%; padding: 10px; background: var(--brand); color: var(--on-brand); }
+    button[type="submit"]:hover:not(:disabled) { filter: brightness(1.1); }
+    .btn-outline { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
+    .btn-outline:hover:not(:disabled) { background: var(--surface-sunken); }
+    .btn-ghost { background: transparent; color: var(--ink-muted); }
+    .btn-ghost:hover:not(:disabled) { background: var(--brand-soft); color: var(--ink); }
     .nav {
       display: flex; align-items: center; gap: 10px;
-      padding: 12px 16px; border-bottom: 2px solid var(--tile);
+      padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--line);
     }
-    .nav img { width: 28px; height: 28px; }
-    .nav span { font-size: 16px; font-weight: 700; }
+    .nav img { width: 22px; height: 22px; }
+    .nav span { font: 650 16px/22px var(--font-display); }
+    .nav #open-site { margin-left: auto; }
+    .btn-primary { background: var(--brand); color: var(--on-brand); }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
 
-    main { padding: 14px 16px 16px; }
-
-    .account {
-      border-radius: 12px; background: var(--tile-20); padding: 14px;
-    }
+    main { padding: 16px; display: grid; gap: 20px; }
+    .account { background: var(--surface); border: 1px solid var(--line); padding: 16px; }
     .account form { display: grid; gap: 10px; }
     .account .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .account strong { color: var(--brand); }
+    .who { display: flex; align-items: center; gap: 10px; }
+    .who .mono-square {
+      width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+      background: var(--surface-sunken); border: 1px solid var(--line);
+      font: 700 14px var(--font-display); color: var(--brand-ink);
+    }
+    .who .label { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+    .who strong { display: block; font-weight: 600; }
+    .form-title { font: 700 18px/24px var(--font-display); margin: 0; }
     input {
-      width: 100%; font: inherit; color: #fff;
-      background: var(--white-5); border: 1px solid var(--white-20);
-      border-radius: 6px; padding: 8px 12px; outline: none;
+      width: 100%; font: inherit; font-size: 14px; color: var(--ink);
+      background: var(--surface); border: 1px solid var(--line-strong);
+      padding: 8px 12px; outline: none; transition: border-color 120ms;
     }
-    input::placeholder { color: rgb(255 255 255 / 0.4); }
+    input::placeholder { color: var(--ink-muted); }
     input:focus { border-color: var(--brand); }
-    button[type="submit"] {
-      width: 100%; border: 0; border-radius: 6px; padding: 8px;
-      background: var(--brand); color: #fff; font-weight: 600;
-    }
-    .btn-outline {
-      border: 1px solid var(--brand); border-radius: 6px; padding: 4px 12px;
-      background: transparent; color: var(--brand); font-weight: 600;
-      transition: background-color .15s, color .15s;
-    }
-    .btn-outline:hover:not(:disabled) { background: var(--brand); color: var(--background); }
 
-    .muted { color: var(--white-70); }
-    .err { color: var(--error); font-size: 13px; }
+    .muted { color: var(--ink-muted); font-size: 13px; line-height: 18px; margin: 0; }
+    .err { background: var(--danger-soft); color: var(--danger-ink); font-size: 13px; line-height: 18px; padding: 8px 12px; }
     .err:empty { display: none; }
+    header { display: flex; justify-content: space-between; align-items: center; }
+    h1 { font: 700 20px/26px var(--font-display); margin: 0; letter-spacing: -0.01em; }
+    #list { display: grid; gap: 12px; }
 
-    header {
-      display: flex; justify-content: space-between; align-items: center;
-      margin: 18px 0 10px;
-    }
-    h1 { font-size: 18px; font-weight: 700; margin: 0; }
-
-    .capture {
-      border: 2px solid var(--tile); border-radius: 12px;
-      background: var(--tile-20); padding: 12px; margin-bottom: 10px;
-    }
-    .meta { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; color: var(--white-70); font-size: 12px; }
-    .meta strong { display: block; color: #fff; font-size: 15px; }
+    .capture { background: var(--surface); border: 1px solid var(--line); padding: 14px 16px; }
+    .meta { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+    .meta .game { display: block; font: 650 16px/22px var(--font-display); }
+    .meta .puzzle { font: 400 13px/20px var(--font-mono); color: var(--ink-muted); margin-left: 6px; }
+    .meta .time { display: block; font-size: 12px; line-height: 16px; color: var(--ink-muted); margin-top: 2px; }
+    .tag { display: inline-block; margin-left: 6px; padding: 0 6px; background: var(--surface-sunken); color: var(--ink-muted); font-size: 11px; font-weight: 600; }
     pre {
       margin: 0; white-space: pre-wrap; word-break: break-word;
-      font: 13px/1.35 "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-      color: var(--white-80);
+      background: var(--surface-sunken); padding: 10px 12px;
+      font: 400 13px/20px var(--font-mono); color: var(--ink);
     }
     .status {
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
-      margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--tile-30);
-      font-size: 13px; font-weight: 600;
+      margin-top: 12px; font-size: 13px; line-height: 18px; font-weight: 600;
     }
-    .status.ok { color: var(--brand); }
-    .status.error { color: var(--error); }
-    .status.pending { color: var(--white-60); font-weight: 400; }
-    .status.error .btn-outline { border-color: var(--error); color: var(--error); }
-    .status.error .btn-outline:hover:not(:disabled) { background: var(--error); color: var(--background); }
+    .status .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; }
+    .status.ok .pill { background: var(--success-soft); color: var(--success-ink); }
+    .status.error .pill { background: var(--danger-soft); color: var(--danger-ink); }
+    .status.pending .pill { background: var(--surface-sunken); color: var(--ink-muted); font-weight: 500; }
+
+    .empty { background: var(--surface); border: 1px dashed var(--line-strong); padding: 20px 16px; text-align: center; }
   </style>
 </head>
 <body>
   <nav class="nav">
     <img src="icons/logo.svg" alt="">
     <span>Daily Puzzle Tracker</span>
+    <button id="open-site" class="btn-primary" type="button">Open website</button>
   </nav>
   <main>
     <section class="account" id="account"></section>
-    <header>
-      <h1>Captured shares</h1>
-      <button id="clear" class="btn-outline" type="button">Clear</button>
-    </header>
-    <div id="list"></div>
+    <section>
+      <header>
+        <h1>Captured shares</h1>
+        <button id="clear" class="btn-ghost" type="button">Clear</button>
+      </header>
+      <div id="list" style="margin-top: 12px"></div>
+    </section>
   </main>
+  <script src="config.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

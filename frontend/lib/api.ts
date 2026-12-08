@@ -11,9 +11,21 @@ export async function apiGet<T>(path: string, token: string): Promise<T> {
 }
 
 
-export async function apiPost<T>(path: string, token: string, body?: unknown): Promise<T> {
+export function apiPost<T>(path: string, token: string, body?: unknown): Promise<T> {
+    return apiSend<T>("POST", path, token, body);
+}
+
+export function apiPatch<T>(path: string, token: string, body?: unknown): Promise<T> {
+    return apiSend<T>("PATCH", path, token, body);
+}
+
+export function apiDelete<T>(path: string, token: string): Promise<T> {
+    return apiSend<T>("DELETE", path, token);
+}
+
+async function apiSend<T>(method: string, path: string, token: string, body?: unknown): Promise<T> {
     const res = await fetch(`${API_URL}/api${path}`, {
-        method: "POST",
+        method,
         headers: { Authorization: `Token ${token}`, "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -105,4 +117,18 @@ export type Friend = PlayerSummary & {
 export type FriendRequests = {
     incoming: PlayerSummary[];
     outgoing: PlayerSummary[];
+};
+
+export type RankingRow = {
+    rank: number | null;
+    username: string;
+    score: number | null;
+    solved: number;
+    played: number;
+};
+
+export type PerfectWeek = {
+    from: string;
+    to: string;
+    players: { game: string; username: string; solved: number }[];
 };

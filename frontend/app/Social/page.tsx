@@ -63,16 +63,19 @@ export default function Social() {
     const message = session === null ? "You need to log in to see your friends and groups." : error;
 
     return (
-        <div className="flex min-h-screen flex-col bg-background">
+        <div className="flex min-h-screen flex-col bg-paper">
             <Navbar showLinks />
-            <div className="flex w-full flex-col items-center gap-6 p-6 text-white">
-                <h1 className="w-full max-w-6xl text-3xl font-bold">Social</h1>
+            <main className="mx-auto flex w-full max-w-[1280px] flex-col gap-8 px-4 pb-16 pt-12 sm:px-8">
+                <div className="flex flex-col gap-2">
+                    <h1 className="text-display-lg text-[44px] leading-[50px]">Social</h1>
+                    <p className="text-[17px] text-ink-muted">Friends and groups</p>
+                </div>
 
-                {message && <p className="w-full max-w-6xl text-sm text-red-400">{message}</p>}
-                {session && !data && !error && <p className="w-full max-w-6xl text-white/60">Loading…</p>}
+                {message && <p className="notice notice-danger">{message}</p>}
+                {session && !data && !error && <p className="text-ink-muted">Loading…</p>}
 
                 {session && data && (
-                    <div className="grid w-full max-w-6xl grid-cols-1 items-start gap-6 md:grid-cols-2">
+                    <div className="grid w-full grid-cols-1 items-start gap-6 md:grid-cols-2">
                         <FriendsPanel
                             token={session.token}
                             friends={data.friends}
@@ -87,7 +90,7 @@ export default function Social() {
                         />
                     </div>
                 )}
-            </div>
+            </main>
         </div>
     );
 }
