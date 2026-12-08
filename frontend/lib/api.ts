@@ -97,14 +97,6 @@ export type GroupDetail = {
     members: GroupMember[];
 };
 
-export type LeaderboardResult = {
-    username: string;
-    game: string;
-    puzzle_date: string;
-    completed: boolean;
-    score: number | null;
-};
-
 export type PlayerSummary = {
     player_id: number;
     username: string;
@@ -120,10 +112,9 @@ export type FriendRequests = {
 };
 
 export type RankingRow = {
-    rank: number | null;
+    rank: number;
     username: string;
-    score: number | null;
-    solved: number;
+    score: number;
     played: number;
 };
 

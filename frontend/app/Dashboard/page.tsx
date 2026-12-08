@@ -9,7 +9,6 @@ import {
     type GroupSummary,
 } from "@/lib/api";
 import GameCard, { type GameData } from "@/components/GameCard";
-import GroupBoard from "@/components/GroupBoard";
 import PerfectWeekCard from "@/components/PerfectWeekCard";
 import StreakCard from "@/components/StreakCard";
 import StatCard from "@/components/StatCard";
@@ -37,7 +36,6 @@ export default function Dashboard() {
     const [gameErrors, setGameErrors] = useState<Record<string, string>>({});
     const [groups, setGroups] = useState<GroupSummary[] | null>(null);
     const [scope, setScope] = useState<string | null>(null);
-    const [boardError, setBoardError] = useState("");
     const greet = useSyncExternalStore(noopSubscribe, greeting, () => null);
     const dateLine = useSyncExternalStore(noopSubscribe, todayLong, () => null);
 
@@ -65,9 +63,8 @@ export default function Dashboard() {
                 setGroups(g);
                 setScope((cur) => cur ?? (g[0] ? `group-${g[0].group_id}` : "global"));
             })
-            .catch((e: Error) => {
+            .catch(() => {
                 if (!cancelled) {
-                    setBoardError(e.message);
                     setGroups([]);
                     setScope((cur) => cur ?? "global");
                 }
@@ -80,7 +77,6 @@ export default function Dashboard() {
 
     function changeScope(next: string) {
         if (next === scope) return;
-        setBoardError("");
         setScope(next);
     }
 
@@ -134,24 +130,19 @@ export default function Dashboard() {
                             ))}
                         </div>
 
-                        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-                            <GroupBoard
-                                groupName={boardName}
-                                token={session.token}
-                                query={scopeQuery}
-                                scopes={scopeOptions.length > 1 ? scopeOptions : undefined}
-                                scope={scope ?? undefined}
-                                onScopeChange={changeScope}
-                                me={session.player.username}
-                                games={GAMES}
-                                error={boardError}
-                            />
-                            <div className="flex flex-col gap-6 lg:pt-[60px]">
-                                {allLoaded && <StreakCard games={games} />}
-                                {scopeQuery && (
-                                    <PerfectWeekCard token={session.token} query={scopeQuery} scopeName={boardName} me={session.player.username} />
-                                )}
-                            </div>
+                        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
+                            {allLoaded && <StreakCard games={games} />}
+                            {scopeQuery && (
+                                <PerfectWeekCard
+                                    token={session.token}
+                                    query={scopeQuery}
+                                    scopeName={boardName}
+                                    scopes={scopeOptions.length > 1 ? scopeOptions : undefined}
+                                    scope={scope ?? undefined}
+                                    onScopeChange={changeScope}
+                                    me={session.player.username}
+                                />
+                            )}
                         </div>
 
                         <div className="grid w-full grid-cols-1 gap-6 md:grid-cols-3">

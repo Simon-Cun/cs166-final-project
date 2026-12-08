@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from "react";
 import { apiGet, daysAgoISO, type PerfectWeek } from "@/lib/api";
-import { Monogram, shortDate } from "@/components/ui";
+import { Monogram, Segmented, shortDate } from "@/components/ui";
 
 const GAMES = ["Wordle", "Connections", "Krillion"];
 
@@ -9,10 +9,13 @@ type Props = {
     token: string;
     query: string;
     scopeName: string;
+    scopes?: { value: string; label: string }[];
+    scope?: string;
+    onScopeChange?: (scope: string) => void;
     me: string;
 };
 
-export default function PerfectWeekCard({ token, query, scopeName, me }: Props) {
+export default function PerfectWeekCard({ token, query, scopeName, scopes, scope, onScopeChange, me }: Props) {
     const [loaded, setLoaded] = useState<{ key: string; data?: PerfectWeek; error?: string } | null>(null);
     const from = daysAgoISO(7);
     const to = daysAgoISO(1);
@@ -42,6 +45,11 @@ export default function PerfectWeekCard({ token, query, scopeName, me }: Props) 
                     Solved every puzzle from {shortDate(from)} to {shortDate(to)} in {scopeName}
                 </p>
             </div>
+            {scopes && scope && onScopeChange && (
+                <div className="flex flex-wrap">
+                    <Segmented label="Group" options={scopes} value={scope} onChange={onScopeChange} />
+                </div>
+            )}
 
             {!current && <p className="text-ink-muted">Loading…</p>}
             {current?.error && <p className="notice notice-danger">{current.error}</p>}

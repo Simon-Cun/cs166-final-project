@@ -35,49 +35,58 @@ JOIN game g    USING (game_id)
 WHERE r.player_id = 1 AND g.name = 'Wordle'
 ORDER BY pz.puzzle_date DESC, g.name;
 
--- Group leaderboard results
-SELECT p.username, g.name AS game, pz.puzzle_date, r.completed, r.score
-FROM result r
-JOIN puzzle pz USING (puzzle_id)
-JOIN game g    USING (game_id)
-JOIN player p  USING (player_id)
-JOIN member_of m ON m.player_id = r.player_id AND m.group_id = 1
-WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
-ORDER BY pz.puzzle_date, p.username;
-
--- Global leaderboard results
-SELECT p.username, g.name AS game, pz.puzzle_date, r.completed, r.score
-FROM result r
-JOIN puzzle pz USING (puzzle_id)
-JOIN game g    USING (game_id)
-JOIN player p  USING (player_id)
-WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
-ORDER BY pz.puzzle_date, p.username;
-
--- Rank players in a group by average score for one game this week
-WITH per_player AS (
+-- Leaderboard: rank a group's players by average score out of 100, all games, this week
+SELECT RANK() OVER (ORDER BY t.points DESC) AS rank,
+       t.username,
+       t.points,
+       t.played
+FROM (
     SELECT p.username,
-           AVG(r.score) FILTER (WHERE r.completed) AS avg_score,
-           COUNT(*) FILTER (WHERE r.completed)     AS solved,
-           COUNT(*)                                AS played
+           ROUND(AVG(
+               CASE
+                   WHEN g.name = 'Krillion' THEN COALESCE(r.score, 0) * 100.0 / 700
+                   WHEN r.completed = FALSE THEN 0
+                   WHEN g.name = 'Wordle' THEN (7 - r.score) * 100.0 / 6
+                   WHEN g.name = 'Connections' THEN (4 - r.score) * 100.0 / 4
+               END
+           ), 2) AS points,
+           COUNT(*) AS played
     FROM result r
-    JOIN puzzle pz USING (puzzle_id)
-    JOIN player p  USING (player_id)
+    JOIN puzzle pz ON pz.puzzle_id = r.puzzle_id
+    JOIN game g ON g.game_id = pz.game_id
+    JOIN player p ON p.player_id = r.player_id
     JOIN member_of m ON m.player_id = r.player_id AND m.group_id = 1
-    WHERE pz.game_id = 1 AND pz.puzzle_date BETWEEN CURRENT_DATE - 6 AND CURRENT_DATE
+    WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
+      AND pz.puzzle_date BETWEEN CURRENT_DATE - 6 AND CURRENT_DATE
     GROUP BY p.username
-)
-SELECT CASE WHEN pp.avg_score IS NULL THEN NULL
-            ELSE RANK() OVER (ORDER BY pp.avg_score IS NULL,
-                                       CASE WHEN g.scoring_type THEN -pp.avg_score
-                                            ELSE pp.avg_score END)
-       END AS rank,
-       pp.username, pp.avg_score, pp.solved, pp.played
-FROM per_player pp
-JOIN game g ON g.game_id = 1
-ORDER BY pp.avg_score IS NULL,
-         CASE WHEN g.scoring_type THEN -pp.avg_score ELSE pp.avg_score END,
-         pp.username;
+) AS t
+ORDER BY rank, t.username;
+
+-- Leaderboard: rank everyone for one game, all time
+SELECT RANK() OVER (ORDER BY t.points DESC) AS rank,
+       t.username,
+       t.points,
+       t.played
+FROM (
+    SELECT p.username,
+           ROUND(AVG(
+               CASE
+                   WHEN g.name = 'Krillion' THEN COALESCE(r.score, 0) * 100.0 / 700
+                   WHEN r.completed = FALSE THEN 0
+                   WHEN g.name = 'Wordle' THEN (7 - r.score) * 100.0 / 6
+                   WHEN g.name = 'Connections' THEN (4 - r.score) * 100.0 / 4
+               END
+           ), 2) AS points,
+           COUNT(*) AS played
+    FROM result r
+    JOIN puzzle pz ON pz.puzzle_id = r.puzzle_id
+    JOIN game g ON g.game_id = pz.game_id
+    JOIN player p ON p.player_id = r.player_id
+    WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
+      AND g.name = 'Wordle'
+    GROUP BY p.username
+) AS t
+ORDER BY rank, t.username;
 
 -- Players in a group who solved every puzzle of a game last week
 SELECT g.name, p.username, COUNT(*) AS solved

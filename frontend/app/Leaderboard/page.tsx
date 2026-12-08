@@ -1,9 +1,9 @@
 'use client';
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Navbar from "@/components/Navbar";
 import { Monogram, RankMedal, Segmented } from "@/components/ui";
 import { getSession, useSession } from "@/lib/auth";
-import { apiGet, daysAgoISO, todayISO, type GroupSummary, type LeaderboardResult } from "@/lib/api";
+import { apiGet, daysAgoISO, todayISO, type GroupSummary, type RankingRow } from "@/lib/api";
 
 type Board = "Overall" | "Wordle" | "Krillion" | "Connections";
 type Period = "today" | "week" | "all";
@@ -14,80 +14,14 @@ const PERIODS: { value: Period; label: string }[] = [
     { value: "week", label: "This week" },
     { value: "all", label: "All time" },
 ];
-const GAMES = ["Wordle", "Krillion", "Connections"] as const;
-
-type Row = { rank: number; username: string; score: number; played: number };
-
-
-function normalize(r: LeaderboardResult): number {
-    const score = r.score ?? 0;
-    switch (r.game) {
-        case "Wordle":
-            return r.completed ? ((7 - score) / 6) * 100 : 0;
-        case "Connections":
-            return r.completed ? ((4 - score) / 4) * 100 : 0;
-        case "Krillion":
-            return (score / 700) * 100;
-        default:
-            return 0;
-    }
-}
-
-function round2(n: number): number {
-    return Number(n.toFixed(2));
-}
-
-function inPeriod(r: LeaderboardResult, period: Period): boolean {
-    const today = todayISO(r.game);
-    const start = period === "today" ? today : period === "week" ? daysAgoISO(6, r.game) : null;
-    return (start === null || r.puzzle_date >= start) && r.puzzle_date <= today;
-}
-
-function buildRows(results: LeaderboardResult[], board: Board, period: Period): Row[] {
-    const periodResults = results.filter((r) => inPeriod(r, period));
-
-
-    const byPlayer = new Map<string, Map<string, number[]>>();
-    for (const r of periodResults) {
-        if (!byPlayer.has(r.username)) byPlayer.set(r.username, new Map());
-        const games = byPlayer.get(r.username)!;
-        if (!games.has(r.game)) games.set(r.game, []);
-        games.get(r.game)!.push(normalize(r));
-    }
-
-    const avg = (xs: number[] | undefined) =>
-        xs && xs.length > 0 ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
-
-    const rows: Omit<Row, "rank">[] = [];
-    for (const [username, games] of byPlayer) {
-        if (board === "Overall") {
-            const total = GAMES.reduce((sum, g) => sum + avg(games.get(g)), 0);
-            const played = GAMES.reduce((n, g) => n + (games.get(g)?.length ?? 0), 0);
-            rows.push({ username, score: round2(total / GAMES.length), played });
-        } else {
-            const scores = games.get(board);
-            if (!scores) continue;
-            rows.push({ username, score: round2(avg(scores)), played: scores.length });
-        }
-    }
-
-    rows.sort((a, b) => b.score - a.score || a.username.localeCompare(b.username));
-
-    let rank = 0;
-    return rows.map((row, i) => {
-        if (i === 0 || row.score !== rows[i - 1].score) rank = i + 1;
-        return { ...row, rank };
-    });
-}
 
 export default function Leaderboard() {
     const [groups, setGroups] = useState<GroupSummary[] | null>(null);
+    const [groupsError, setGroupsError] = useState("");
     const [scope, setScope] = useState<string>("global");
-    const [results, setResults] = useState<LeaderboardResult[] | null>(null);
-    const [error, setError] = useState("");
     const [board, setBoard] = useState<Board>("Overall");
     const [period, setPeriod] = useState<Period>("today");
-
+    const [loaded, setLoaded] = useState<{ key: string; rows?: RankingRow[]; error?: string } | null>(null);
 
     useEffect(() => {
         const session = getSession();
@@ -95,53 +29,56 @@ export default function Leaderboard() {
         let cancelled = false;
         apiGet<GroupSummary[]>("/groups/", session.token)
             .then((g) => {
-                if (cancelled) return;
-                setGroups(g);
+                if (!cancelled) setGroups(g);
             })
             .catch((e: Error) => {
-                if (!cancelled) setError(e.message);
+                if (!cancelled) setGroupsError(e.message);
             });
         return () => {
             cancelled = true;
         };
     }, []);
 
+    const session = useSession();
+
+    // The database does the scoring and ranking; this page just picks what to ask for.
+    // Only build the URL once logged in, so today's date is read in the browser, not during prerender.
+    let key: string | null = null;
+    if (session) {
+        const game = board === "Overall" ? undefined : board;
+        const to = todayISO(game);
+        const from = period === "today" ? to : period === "week" ? daysAgoISO(6, game) : null;
+        const scopeQuery = scope === "global" ? "scope=global" : `group_id=${scope.slice("group-".length)}`;
+        key = `/leaderboard/?game=${board}&to=${to}${from ? `&from=${from}` : ""}&${scopeQuery}`;
+    }
+
     useEffect(() => {
         const session = getSession();
-        if (!session) return;
+        if (!session || !key) return;
         let cancelled = false;
-        const query = scope === "global" ? "scope=global" : `group_id=${scope.slice("group-".length)}`;
-        apiGet<LeaderboardResult[]>(`/leaderboard/results/?${query}`, session.token)
-            .then((r) => {
-                if (!cancelled) setResults(r);
+        apiGet<RankingRow[]>(key, session.token)
+            .then((rows) => {
+                if (!cancelled) setLoaded({ key, rows });
             })
             .catch((e: Error) => {
-                if (!cancelled) setError(e.message);
+                if (!cancelled) setLoaded({ key, error: e.message });
             });
         return () => {
             cancelled = true;
         };
-    }, [scope]);
+    }, [key]);
 
-    const rows = useMemo(
-        () => (results ? buildRows(results, board, period) : []),
-        [results, board, period],
-    );
-    const session = useSession();
+    const current = loaded?.key === key ? loaded : null;
+    const results = current?.rows ?? null;
+    const rows = results ?? [];
     const me = session?.player.username;
-    const message = session === null ? "You need to log in to see the leaderboard." : error;
+    const message = session === null ? "You need to log in to see the leaderboard." : groupsError || current?.error;
     const scopeName =
         scope === "global" ? "Everyone" : groups?.find((g) => `group-${g.group_id}` === scope)?.name ?? "Your group";
     const scopeOptions = [
         { value: "global", label: "Everyone" },
         ...(groups ?? []).map((g) => ({ value: `group-${g.group_id}`, label: g.name })),
     ];
-    function changeScope(next: string) {
-        if (next === scope) return;
-        setResults(null);
-        setError("");
-        setScope(next);
-    }
 
     return (
         <div className="flex min-h-screen flex-col bg-paper">
@@ -155,7 +92,7 @@ export default function Leaderboard() {
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-3">
-                        <Segmented label="Who" options={scopeOptions} value={scope} onChange={changeScope} />
+                        <Segmented label="Who" options={scopeOptions} value={scope} onChange={setScope} />
                         <Segmented label="Time period" options={PERIODS} value={period} onChange={setPeriod} />
                     </div>
                 </div>

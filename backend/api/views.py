@@ -108,28 +108,6 @@ def logout(request):
     return Response(status=204)
 
 
-@api_view(["GET"])
-def me(request):
-    if not hasattr(request.user, "account"):
-        return Response({"error": "No player linked to this account."}, status=403)
-    return Response(player_json(request.user.account.player))
-
-
-@api_view(["GET"])
-@permission_classes([AllowAny])
-def games(request):
-    return Response([
-        {
-            "game_id": g.game_id,
-            "name": g.name,
-            "url": g.url,
-            "score_label": g.score_label,
-            "higher_is_better": g.scoring_type,
-        }
-        for g in Game.objects.order_by("name")
-    ])
-
-
 @api_view(["POST"])
 def results(request):
     # 1. Who is logging this?
@@ -293,40 +271,13 @@ def get_scope(request, player_col):
 
 
 @api_view(["GET"])
-def leaderboard_results(request):
-    """Every logged result by members of one of my groups, so the frontend can rank them itself."""
+def leaderboard(request):
+    """Ranks players by their average score out of 100, for one game or for all games (?game=Overall)."""
     if not hasattr(request.user, "account"):
         return Response({"error": "No player linked to this account."}, status=403)
-
-    member_join, params, error = get_scope(request, "r.player_id")
-    if error:
-        return error
-
-    with connection.cursor() as cur:
-        cur.execute(f"""
-            SELECT p.username, g.name, pz.puzzle_date, r.completed, r.score
-            FROM result r
-            JOIN puzzle pz   USING (puzzle_id)
-            JOIN game g      USING (game_id)
-            JOIN player p    USING (player_id)
-            {member_join}
-            WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
-            ORDER BY pz.puzzle_date, p.username
-        """, params)
-        return Response([
-            {"username": username, "game": game, "puzzle_date": puzzle_date,
-             "completed": completed, "score": score}
-            for username, game, puzzle_date, completed, score in cur.fetchall()
-        ])
-
-
-@api_view(["GET"])
-def leaderboard_ranking(request):
-    if not hasattr(request.user, "account"):
-        return Response({"error": "No player linked to this account."}, status=403)
-    game, error = get_game_or_error(request)
-    if error:
-        return error
+    game = request.query_params.get("game", "Overall")
+    if game not in ("Overall", "Wordle", "Connections", "Krillion"):
+        return Response({"error": "Unknown game."}, status=404)
     end, error = get_date_param(request, "to", timezone.localdate())
     if error:
         return error
@@ -339,35 +290,36 @@ def leaderboard_ranking(request):
 
     with connection.cursor() as cur:
         cur.execute(f"""
-            WITH per_player AS (
+            SELECT RANK() OVER (ORDER BY t.points DESC) AS rank,
+                   t.username,
+                   t.points,
+                   t.played
+            FROM (
                 SELECT p.username,
-                       AVG(r.score) FILTER (WHERE r.completed) AS avg_score,
-                       COUNT(*) FILTER (WHERE r.completed)     AS solved,
-                       COUNT(*)                                AS played
+                       ROUND(AVG(
+                           CASE
+                               WHEN g.name = 'Krillion' THEN COALESCE(r.score, 0) * 100.0 / 700
+                               WHEN r.completed = FALSE THEN 0
+                               WHEN g.name = 'Wordle' THEN (7 - r.score) * 100.0 / 6
+                               WHEN g.name = 'Connections' THEN (4 - r.score) * 100.0 / 4
+                           END
+                       ), 2) AS points,
+                       COUNT(*) AS played
                 FROM result r
-                JOIN puzzle pz USING (puzzle_id)
-                JOIN player p  USING (player_id)
+                JOIN puzzle pz ON pz.puzzle_id = r.puzzle_id
+                JOIN game g ON g.game_id = pz.game_id
+                JOIN player p ON p.player_id = r.player_id
                 {member_join}
-                WHERE pz.game_id = %s AND pz.puzzle_date BETWEEN %s AND %s
+                WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
+                  AND (g.name = %s OR %s = 'Overall')
+                  AND pz.puzzle_date BETWEEN %s AND %s
                 GROUP BY p.username
-            )
-            SELECT CASE WHEN pp.avg_score IS NULL THEN NULL
-                        ELSE RANK() OVER (ORDER BY pp.avg_score IS NULL,
-                                                   CASE WHEN g.scoring_type THEN -pp.avg_score
-                                                        ELSE pp.avg_score END)
-                   END AS rank,
-                   pp.username, pp.avg_score, pp.solved, pp.played
-            FROM per_player pp
-            JOIN game g ON g.game_id = %s
-            ORDER BY pp.avg_score IS NULL,
-                     CASE WHEN g.scoring_type THEN -pp.avg_score ELSE pp.avg_score END,
-                     pp.username
-        """, scope_params + [game.game_id, start, end, game.game_id])
+            ) AS t
+            ORDER BY rank, t.username
+        """, scope_params + [game, game, start, end])
         return Response([
-            {"rank": rank, "username": username,
-             "score": float(score) if score is not None else None,
-             "solved": solved, "played": played}
-            for rank, username, score, solved, played in cur.fetchall()
+            {"rank": rank, "username": username, "score": float(points), "played": played}
+            for rank, username, points, played in cur.fetchall()
         ])
 
 
