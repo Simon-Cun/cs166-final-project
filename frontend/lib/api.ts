@@ -59,3 +59,11 @@ export type GroupDetail = {
     my_role: "admin" | "member";
     members: GroupMember[];
 };
+
+export type LeaderboardResult = {
+    username: string;
+    game: string;
+    puzzle_date: string;
+    completed: boolean;
+    score: number | null;
+};

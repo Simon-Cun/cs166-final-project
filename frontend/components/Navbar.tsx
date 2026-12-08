@@ -6,7 +6,7 @@ import { clearSession } from "@/lib/auth";
 
 const NAV_LINKS = [
     { label: "Today", href: "/Dashboard" },
-    { label: "Leaderboards", href: "/Leaderboards" },
+    { label: "Leaderboards", href: "/Leaderboard" },
     { label: "Social", href: "/Social" },
 ];
 
