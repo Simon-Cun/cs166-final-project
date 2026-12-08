@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Daily Puzzle Tracker – Share Capture",
+  "version": "0.1.0",
+  "description": "Captures the share text from NYT Games (Wordle, Connections) and Krillion when you click Share.",
+  "incognito": "spanning",
+  "permissions": ["storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.nytimes.com/games/*", "https://krillion.io/*"],
+      "js": ["hook.js"],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": ["https://www.nytimes.com/games/*", "https://krillion.io/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

@@ -18,7 +18,7 @@ export default function GameCard({ game, token }: Props) {
 
     useEffect(() => {
         let cancelled = false;
-        const today = todayISO();
+        const today = todayISO(game);
         const q = encodeURIComponent(game);
 
         Promise.all([
