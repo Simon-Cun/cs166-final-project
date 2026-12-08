@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Daily Puzzle Tracker</title>
+  <style>
+    :root {
+      --background: #050a14;
+      --tile: #1f5fd1;
+      --tile-20: rgb(31 95 209 / 0.2);
+      --tile-30: rgb(31 95 209 / 0.3);
+      --brand: #2fd4dc;
+      --streak: #e2583a;
+      --error: #f87171; /* tailwind red-400 */
+      --white-80: rgb(255 255 255 / 0.8);
+      --white-70: rgb(255 255 255 / 0.7);
+      --white-60: rgb(255 255 255 / 0.6);
+      --white-20: rgb(255 255 255 / 0.2);
+      --white-5: rgb(255 255 255 / 0.05);
+    }
+    * { box-sizing: border-box; }
+    body {
+      width: 360px; margin: 0;
+      font: 14px/1.45 "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      background: var(--background); color: #fff;
+    }
+    button { font: inherit; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: default; }
+
+    .nav {
+      display: flex; align-items: center; gap: 10px;
+      padding: 12px 16px; border-bottom: 2px solid var(--tile);
+    }
+    .nav img { width: 28px; height: 28px; }
+    .nav span { font-size: 16px; font-weight: 700; }
+
+    main { padding: 14px 16px 16px; }
+
+    .account {
+      border-radius: 12px; background: var(--tile-20); padding: 14px;
+    }
+    .account form { display: grid; gap: 10px; }
+    .account .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .account strong { color: var(--brand); }
+    input {
+      width: 100%; font: inherit; color: #fff;
+      background: var(--white-5); border: 1px solid var(--white-20);
+      border-radius: 6px; padding: 8px 12px; outline: none;
+    }
+    input::placeholder { color: rgb(255 255 255 / 0.4); }
+    input:focus { border-color: var(--brand); }
+    button[type="submit"] {
+      width: 100%; border: 0; border-radius: 6px; padding: 8px;
+      background: var(--brand); color: #fff; font-weight: 600;
+    }
+    .btn-outline {
+      border: 1px solid var(--brand); border-radius: 6px; padding: 4px 12px;
+      background: transparent; color: var(--brand); font-weight: 600;
+      transition: background-color .15s, color .15s;
+    }
+    .btn-outline:hover:not(:disabled) { background: var(--brand); color: var(--background); }
+
+    .muted { color: var(--white-70); }
+    .err { color: var(--error); font-size: 13px; }
+    .err:empty { display: none; }
+
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin: 18px 0 10px;
+    }
+    h1 { font-size: 18px; font-weight: 700; margin: 0; }
+
+    .capture {
+      border: 2px solid var(--tile); border-radius: 12px;
+      background: var(--tile-20); padding: 12px; margin-bottom: 10px;
+    }
+    .meta { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; color: var(--white-70); font-size: 12px; }
+    .meta strong { display: block; color: #fff; font-size: 15px; }
+    pre {
+      margin: 0; white-space: pre-wrap; word-break: break-word;
+      font: 13px/1.35 "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--white-80);
+    }
+    .status {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--tile-30);
+      font-size: 13px; font-weight: 600;
+    }
+    .status.ok { color: var(--brand); }
+    .status.error { color: var(--error); }
+    .status.pending { color: var(--white-60); font-weight: 400; }
+    .status.error .btn-outline { border-color: var(--error); color: var(--error); }
+    .status.error .btn-outline:hover:not(:disabled) { background: var(--error); color: var(--background); }
+  </style>
+</head>
+<body>
+  <nav class="nav">
+    <img src="icons/logo.svg" alt="">
+    <span>Daily Puzzle Tracker</span>
+  </nav>
+  <main>
+    <section class="account" id="account"></section>
+    <header>
+      <h1>Captured shares</h1>
+      <button id="clear" class="btn-outline" type="button">Clear</button>
+    </header>
+    <div id="list"></div>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

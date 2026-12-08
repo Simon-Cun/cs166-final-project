@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { getSession, useSession } from "@/lib/auth";
-import { apiGet, todayISO, type GroupSummary, type LeaderboardResult } from "@/lib/api";
+import { apiGet, daysAgoISO, todayISO, type GroupSummary, type LeaderboardResult } from "@/lib/api";
 
 type Board = "Overall" | "Wordle" | "Krillion" | "Connections";
 type Period = "today" | "week" | "all";
@@ -37,23 +37,18 @@ function round2(n: number): number {
     return Number(n.toFixed(2));
 }
 
-function daysAgoISO(days: number): string {
-    const d = new Date();
-    d.setDate(d.getDate() - days);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function inPeriod(r: LeaderboardResult, period: Period): boolean {
+    const today = todayISO(r.game);
+    const start = period === "today" ? today : period === "week" ? daysAgoISO(6, r.game) : null;
+    return (start === null || r.puzzle_date >= start) && r.puzzle_date <= today;
 }
 
 function buildRows(results: LeaderboardResult[], board: Board, period: Period): Row[] {
-    const today = todayISO();
-    const start = period === "today" ? today : period === "week" ? daysAgoISO(6) : null;
-    const inPeriod = results.filter(
-        (r) => (start === null || r.puzzle_date >= start) && r.puzzle_date <= today,
-    );
+    const periodResults = results.filter((r) => inPeriod(r, period));
 
-    // username -> game -> normalized scores in the period
+
     const byPlayer = new Map<string, Map<string, number[]>>();
-    for (const r of inPeriod) {
+    for (const r of periodResults) {
         if (!byPlayer.has(r.username)) byPlayer.set(r.username, new Map());
         const games = byPlayer.get(r.username)!;
         if (!games.has(r.game)) games.set(r.game, []);
@@ -93,7 +88,7 @@ export default function Leaderboard() {
     const [board, setBoard] = useState<Board>("Overall");
     const [period, setPeriod] = useState<Period>("today");
 
-    // Load my groups, and show the first one by default
+
     useEffect(() => {
         const session = getSession();
         if (!session) return;
@@ -112,7 +107,6 @@ export default function Leaderboard() {
         };
     }, []);
 
-    // Load the selected group's results
     useEffect(() => {
         const session = getSession();
         if (!session || groupId === null) return;

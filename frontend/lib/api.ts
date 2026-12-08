@@ -22,11 +22,24 @@ export async function apiPost<T>(path: string, token: string, body?: unknown): P
     return data as T;
 }
 
+const GAME_TIME_ZONES: Record<string, string> = {
+    Krillion: "America/New_York",
+};
 
-export function todayISO(): string {
-    const d = new Date();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** The current puzzle day for `game` as YYYY-MM-DD, minus `days` days. */
+export function daysAgoISO(days: number, game?: string): string {
+    const timeZone = game ? GAME_TIME_ZONES[game] : undefined;
+    // en-CA formats as YYYY-MM-DD; timeZone undefined means the browser's own.
+    const today = new Intl.DateTimeFormat("en-CA", {
+        timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date());
+    if (days === 0) return today;
+    const [y, m, d] = today.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
+}
+
+export function todayISO(game?: string): string {
+    return daysAgoISO(0, game);
 }
 
 
