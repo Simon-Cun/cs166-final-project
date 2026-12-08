@@ -365,6 +365,26 @@ def leaderboard(request):
 
 
 @api_view(["GET"])
+def leaderboard_results(request):
+    """Every logged result for the leaderboard games, so the frontend can rank them itself."""
+    with connection.cursor() as cur:
+        cur.execute("""
+            SELECT p.username, g.name, pz.puzzle_date, r.completed, r.score
+            FROM result r
+            JOIN puzzle pz USING (puzzle_id)
+            JOIN game g    USING (game_id)
+            JOIN player p  USING (player_id)
+            WHERE g.name IN ('Wordle', 'Connections', 'Krillion')
+            ORDER BY pz.puzzle_date, p.username
+        """)
+        return Response([
+            {"username": username, "game": game, "puzzle_date": puzzle_date,
+             "completed": completed, "score": score}
+            for username, game, puzzle_date, completed, score in cur.fetchall()
+        ])
+
+
+@api_view(["GET"])
 def players_search(request):
     query = (request.query_params.get("search") or "").strip()
     if not query:

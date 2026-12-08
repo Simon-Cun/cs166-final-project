@@ -16,6 +16,7 @@ urlpatterns = [
     path("me/missed/", views.my_missed),
 
     path("leaderboard/", views.leaderboard),
+    path("leaderboard/results/", views.leaderboard_results),
 
     path("players/", views.players_search),
 
